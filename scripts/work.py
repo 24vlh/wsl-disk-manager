@@ -10,7 +10,7 @@ FOLDER lies outside the project and is made when it is missing. It keeps the pac
   pack FEED [SCRIPTS [BEFORE]]
                         the tests for the virtual machine, as app.zip and lab.zip in FOLDER.
                         SCRIPTS is the folder with wsl-disk.ps1 of the project wsl, and BEFORE the same folder of its last release. Two cases use them
-  rules [WORD ...]      breaks the rules of the engine one at a time. A word tries only the rules that contain it
+  rules [WORD ...]      breaks the rules of the engine one at a time. A word tries only the rules that contain it, 3/8 the third of eight parts
   lock FEED             writes the package locks of the project anew
   candidate FEED        tests, builds twice, compares and puts the ZIP and its digest in FOLDER/program
 

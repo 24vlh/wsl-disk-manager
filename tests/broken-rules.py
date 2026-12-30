@@ -1,7 +1,8 @@
 """Breaks one rule of the engine at a time, in a copy, and shows that the tests notice it. Words as arguments try only the rules that contain them.
+3/8 tries the third of eight parts, so several computers can share them. RULES_NOTICED is a file for the names of those that a test noticed. --names prints all names and breaks nothing.
 
 A test that fails for another reason notices nothing. So the test that noticed a broken rule has to pass on the whole source right after it."""
-import os, pathlib, queue, shutil, signal, subprocess, sys, tempfile
+import os, pathlib, queue, re, shutil, signal, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 home = pathlib.Path(__file__).resolve().parent.parent
 faults = [
@@ -236,7 +237,12 @@ faults += [
     ('reader: a wrong tree over the names is believed', 'Platform/DiskReader.cs', 'new byte[4]) == Volumes.Number(block, end + 4);', 'new byte[4]) + 0L >= 0;'),
     ('reader: what Windows did not finish is not told', 'Platform/DiskReader.cs', 'IsBehind = plan.IsUnfinished || (features & 4) != 0;', 'IsBehind = (features & 4) != 0;'),
 ]
-faults = [fault for fault in faults if not sys.argv[1:] or any(word in fault[0] for word in sys.argv[1:])]
+if sys.argv[1:] == ['--names']: sys.exit(print(*(fault[0] for fault in faults), sep='\n'))
+words = [word for word in sys.argv[1:] if not re.fullmatch(r'\d+/\d+', word)]
+faults = [fault for fault in faults if not words or any(word in fault[0] for word in words)]
+for part, parts in (map(int, word.split('/')) for word in sys.argv[1:] if word not in words):
+    if not 1 <= part <= parts: sys.exit(f'There is no part {part} of {parts}.')
+    faults = faults[part - 1::parts]
 
 # One copy for the whole run. Somebody may go on writing in the source meanwhile, and half of a change does not compile.
 kept = tempfile.TemporaryDirectory()
@@ -297,6 +303,8 @@ def attempt(number, slots):
         if ' passed, 0 failed.' not in again or again.startswith('0 passed'):
             named, verdict = None, f'NO ANSWER "{named}" fails without the broken rule too: ' + again[-300:]
     print(f'{name}: {verdict}', flush=True)
+    if named and (noticed := os.environ.get('RULES_NOTICED')):
+        with open(noticed, 'a') as file: file.write(name + '\n')
     return not named
 
 
