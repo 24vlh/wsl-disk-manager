@@ -320,8 +320,8 @@ internal static partial class Tests
             }
 
             isLow = true;
-            // The ways to the screens meet refusals that no test looks for. One width is enough here.
-            const int parts = 8;
+            // The ways to the screens meet refusals that no test looks for. One width is enough here. A test may take 100 seconds, and a part stays far below that also on a busy PC.
+            const int parts = 24;
             var ways = Enumerable.Range(0, parts).Select(part => ($"On the way to every screen nobody misses what went wrong, part {part + 1} of {parts}", (Action)(() =>
                 Equal(0, Enumerable.Range(0, Screens.Length).Where(number => number % parts == part).Sum(number => One(number).Widths(from: 1440, to: 1440)), "Screens with a mistake, each with its reason above"))));
             return Run(arguments, before: null, [.. new[] { FlowTests(Window), FileTests(Window), InstallTests(Window), Older(Window) }.SelectMany(tests => tests).Select(Alone), .. ways]);
