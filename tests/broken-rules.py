@@ -55,7 +55,7 @@ faults += [
 ]
 faults += [
     ('restart: running work is cut off', 'Core/Restart.cs', 'data.Hold(paths) ??', 'data.Hold() ??'),
-    ('restart: only what Linux shows comes back', 'Core/Restart.cs', 'if (!view.Disk.Connected && view.Linux?.IsConnected != true) continue;', 'if (view.Linux?.IsConnected != true) continue;'),
+    ('restart: only what Linux shows comes back', 'Core/Restart.cs', 'if (!view.Disk.Connected && view.Linux?.Folder is null) continue;', 'if (view.Linux?.Folder is null) continue;'),
     ('restart: a lost write is not told', 'Core/Restart.cs', 'all &= (await', 'all |= (await'),
     ('restart: everything returns by itself from then on', 'Core/Restart.cs', 'Connect(disk.Path, home, folder, isOnce: isOnce)', 'Connect(disk.Path, home, folder, true, isOnce: isOnce)'),
     ('restart: the last moment to stop is missed', 'Core/Restart.cs', '            cancel.ThrowIfCancellationRequested();  // It may have waited here.\n', ''),
@@ -166,7 +166,7 @@ faults += [
     ('pause: a new connection tells Linux its wish', 'Core/Engine.cs', 'isOnce || isPaused ? false : work.Auto', 'isOnce ? false : work.Auto'),
     ('pause: what Linux knew is not kept here', 'Core/Choices.cs', 'data.SetReturns(disk.Image, true);\n                    await linux.Auto(disk.Image, false', 'await linux.Auto(disk.Image, false'),
     ('restart: nobody finishes the disconnection of a disk that WSL held', 'Core/Restart.cs', 'foreach (var (disk, work) in leaving) freed.Add((disk, await Continue(work)));', ''),
-    ('restart: a disk from elsewhere stays for good', 'Core/Restart.cs', 'view.IsOnce || view.IsForeign', 'view.IsOnce'),
+    ('restart: a disk from elsewhere stays for good', 'Core/Restart.cs', 'view.IsOnce || view.Linux is { Folder: not null, Rule: null }', 'view.IsOnce'),
     ('choice: Linux is to bring a disk back to the place before', 'Core/Choices.cs', 'isThere && returns && data.Pause.Since is null', 'returns && data.Pause.Since is null'),
     ('choice: another file than the disk in Linux is kept', 'Core/Choices.cs', 'Refusal.Unless(file.Image == image, Codes.Changed, facts: ("path", path)); ', ''),
     ('choice: a folder of Linux itself can be used', 'Core/Rules.cs', ' && !System().IsMatch(folder)', ''),
