@@ -169,7 +169,7 @@ internal sealed class PlatformTests
             // A closed folder is counted and stops nothing. The bin and the folder of Windows for its own things are left out only at the top of a drive.
             var walk = DiskFiles.Walk([root], found.Add, (folder, _) => looked.Add(folder), default);
             Same((4, 1, 0), (walk.Folders, walk.Closed, walk.Left.Length));
-            Same("deep/$Recycle.Bin/three.vhdx deep/er/TWO.VHDX old.zip one.vhdx", string.Join(' ', found.Select(path => Path.GetRelativePath(root, path)).Order(StringComparer.Ordinal)));
+            Same("deep/$Recycle.Bin/three.vhdx deep/er/TWO.VHDX old.zip one.vhdx", string.Join(' ', found.Select(path => Path.GetRelativePath(root, path).Replace(Path.DirectorySeparatorChar, '/')).Order(StringComparer.Ordinal)));
             True(looked.Count > 0, "Nobody was told where it is.");
             Same(1, DiskFiles.Walk([At("none/none")[..^5] + "x"], found.Add, (_, _) => { }, default).Closed);
 

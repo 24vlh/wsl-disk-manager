@@ -6,6 +6,7 @@ import shutil
 import struct
 import subprocess
 import sys
+from xml.sax.saxutils import quoteattr
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
 root = Path(__file__).resolve().parent.parent
@@ -19,8 +20,17 @@ def require(condition, message):
 
 
 def publish(feed, folder):
-    sources = [word for source in (feed, 'https://api.nuget.org/v3/index.json') for word in ('--source', str(source))]
-    subprocess.run(['dotnet', 'restore', root/'app', '--locked-mode', *sources], check=True, cwd=root)
+    # The two sources stand in a file. As --source on the command line, the SDK in Windows took the address for a folder. Only the feed gives packages of JSY.
+    sources = root/'artifacts/NuGet.Config'
+    sources.parent.mkdir(exist_ok=True)
+    sources.write_text(f'''<configuration>
+  <packageSources><clear/><add key="feed" value={quoteattr(str(feed))}/><add key="nuget.org" value="https://api.nuget.org/v3/index.json"/></packageSources>
+  <packageSourceMapping><clear/>
+    <packageSource key="feed"><package pattern="JSY.*"/></packageSource><packageSource key="nuget.org"><package pattern="*"/></packageSource>
+  </packageSourceMapping>
+</configuration>
+''', encoding='utf-8')
+    subprocess.run(['dotnet', 'restore', root/'app', '--locked-mode', '--configfile', sources], check=True, cwd=root)
     subprocess.run(['dotnet', 'publish', root/'app', '-c', 'Release', '--no-restore', '-o', folder], check=True, cwd=root)
 
 
@@ -31,7 +41,7 @@ def names(folder):
 def check(folder, version):
     """What a person gets is this build and nothing else: the program, App with .NET and the licences, and an empty Data."""
     require(names(folder) == {program, 'App', 'Data'} and names(folder/'App') == {'runtime', 'Licences'} and not names(folder/'Data'), 'Another file is in the program folder')
-    net = re.search(r'<BundledNETCoreAppPackageVersion>([\d.]+)<', (root/'app/App.csproj').read_text())[1]
+    net = re.search(r'<BundledNETCoreAppPackageVersion>([\d.]+)<', (root/'app/App.csproj').read_text(encoding='utf-8'))[1]
     parts = {path.relative_to(folder/'App/runtime').as_posix() for place in ('host/fxr', 'shared/*') for path in (folder/'App/runtime').glob(place + '/*')}
     require(parts == {f'{place}/{net}' for place in ('host/fxr', 'shared/Microsoft.NETCore.App', 'shared/Microsoft.WindowsDesktop.App')}, f'The program does not bring .NET {net} along: {sorted(parts)}')
     exe = (folder/program).read_bytes()
@@ -47,9 +57,9 @@ def check(folder, version):
 
 def main():
     feed = Path(sys.argv[1]).resolve()
-    version = re.search(r'<Version>(\d+\.\d+\.\d+(?:-[\w.-]+)?)</Version>', (root/'Directory.Build.props').read_text())[1]
+    version = re.search(r'<Version>(\d+\.\d+\.\d+(?:-[\w.-]+)?)</Version>', (root/'Directory.Build.props').read_text(encoding='utf-8'))[1]
     archive = f'WSL-Disk-Manager-{version}-win-x64.zip'
-    require((root/'README.md').read_text().count(archive) == 2, f'The README does not name {archive}')
+    require((root/'README.md').read_text(encoding='utf-8').count(archive) == 2, f'The README does not name {archive}')
     folder, release = root/'artifacts/program'/name, root/'artifacts/release'
     for old in (folder, release):
         if old.exists():
@@ -69,7 +79,7 @@ def main():
             elif not names(path):  # Data has nothing in it yet, and a person should see where their lists will be.
                 package.writestr(ZipInfo(inside + '/', day), b'')
     digest = sha256(archive.read_bytes()).hexdigest()
-    (release/'SHA256SUMS.txt').write_text(f'{digest}  {archive.name}\n')
+    (release/'SHA256SUMS.txt').write_text(f'{digest}  {archive.name}\n', newline='\n')
     size = sum(path.stat().st_size for path in folder.rglob('*') if path.is_file()) / 1e6
     print(f'{digest}  {archive.name}, {archive.stat().st_size / 1e6:.0f} MB, {size:.0f} MB unpacked')
 

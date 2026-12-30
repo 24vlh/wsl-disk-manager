@@ -256,37 +256,44 @@ public sealed class ReaderTests : IDisposable
         random.NextBytes(data);
         File.WriteAllBytes(Path.Combine(Source, "folder/file"), data);
         File.WriteAllText(Path.Combine(Source, "folder/other"), "other");
-        Make("16M");
-        byte[] good = Vhdx(Raw);
-        string whole = Convert.ToHexStringLower(SHA256.HashData(data));
-        int noticed = 0, content = good.AsSpan().IndexOf(data.AsSpan(0, 64));
-        int[] written = [.. Enumerable.Range((3 << 20) + 1024, good.Length - (3 << 20) - 1024).Where(i => good[i] != 0 && (i < content || i >= content + data.Length))];
-        for (int i = 0; i < 400; i++)
+        // Which blocks a disk of this size gets depends on the Linux. A disk of WSL has the large ones.
+        foreach (string block in new[] { "1024", "4096" }) Try(block);
+
+        void Try(string block)
         {
-            var bad = (byte[])good.Clone();
-            // Only in the lists of Linux. Whether the content itself is right is what a backup has its sum for.
-            bad[written[random.Next(written.Length)]] ^= (byte)(1 << random.Next(8));
-            try
+            Make("16M", "-b", block);
+            byte[] good = Vhdx(Raw);
+            string whole = Convert.ToHexStringLower(SHA256.HashData(data));
+            int noticed = 0, content = good.AsSpan().IndexOf(data.AsSpan(0, 64));
+            // The two maps of what is taken are filled up with 0xFF to the end of their block. Nobody needs them to read, and with large blocks they are nine of ten bytes.
+            int[] written = [.. Enumerable.Range((3 << 20) + 1024, good.Length - (3 << 20) - 1024).Where(i => good[i] is not (0 or 0xFF) && (i < content || i >= content + data.Length))];
+            for (int i = 0; i < 400; i++)
             {
-                using var disk = Open(bad);
-                foreach (var entry in disk.List("folder"))
-                    if (entry.Kind == EntryKind.Unread) noticed++;
-                    else if (entry.Path == "folder/file") Same(400_000L, entry.Size);
+                var bad = (byte[])good.Clone();
+                // Only in the lists of Linux. Whether the content itself is right is what a backup has its sum for.
+                bad[written[random.Next(written.Length)]] ^= (byte)(1 << random.Next(8));
+                try
+                {
+                    using var disk = Open(bad);
+                    foreach (var entry in disk.List("folder"))
+                        if (entry.Kind == EntryKind.Unread) noticed++;
+                        else if (entry.Path == "folder/file") Same(400_000L, entry.Size);
+                }
+                catch (Refusal refusal) { True(refusal.Code is "read" or Codes.NotExt4, $"{refusal.Code}"); noticed++; }
             }
-            catch (Refusal refusal) { True(refusal.Code is "read" or Codes.NotExt4, $"{refusal.Code}"); noticed++; }
+            True(noticed > 20, $"Only {noticed} of the changes were noticed with blocks of {block} bytes.");
+            Same(whole, Convert.ToHexStringLower(SHA256.HashData(Content(Open(good), Open(good).Find("folder/file")!))));
+            // The folder itself, one byte after the other.
+            int at = good.AsSpan().IndexOf("\u0005\u0001other"u8);
+            True(at > 0, "The folder is not where the test looks.");
+            for (int i = 0; i < 6; i++)
+            {
+                var bad = (byte[])good.Clone();
+                bad[at + i] ^= 1;
+                Same("read", Catch(() => Open(bad).List("folder")));
+            }
+            foreach (int length in new[] { 0, 1 << 20, (3 << 20) + 5000 }) Same("read", Catch(() => Open(good[..length]).List("folder")));
         }
-        True(noticed > 20, $"Only {noticed} of the changes were noticed.");
-        Same(whole, Convert.ToHexStringLower(SHA256.HashData(Content(Open(good), Open(good).Find("folder/file")!))));
-        // The folder itself, one byte after the other.
-        int at = good.AsSpan().IndexOf("\u0005\u0001other"u8);
-        True(at > 0, "The folder is not where the test looks.");
-        for (int i = 0; i < 6; i++)
-        {
-            var bad = (byte[])good.Clone();
-            bad[at + i] ^= 1;
-            Same("read", Catch(() => Open(bad).List("folder")));
-        }
-        foreach (int length in new[] { 0, 1 << 20, (3 << 20) + 5000 }) Same("read", Catch(() => Open(good[..length]).List("folder")));
     }
 
     /// <summary>An older disk has no sums that would notice a change, so what stands there has to be possible.</summary>

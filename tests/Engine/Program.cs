@@ -56,7 +56,7 @@ static async Task<int> Together(string words, int from, int to, int parts)
     var runs = Enumerable.Range(from, to - from + 1).Select(async part =>
     {
         using var process = Process.Start(new ProcessStartInfo(program, [.. first, words, $"{part}/{parts}"]) { RedirectStandardOutput = true })!;
-        string[] said = (await process.StandardOutput.ReadToEndAsync()).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        string[] said = (await process.StandardOutput.ReadToEndAsync()).ReplaceLineEndings("\n").Split('\n', StringSplitOptions.RemoveEmptyEntries);
         await process.WaitForExitAsync();
         // Without a last line this part ended in the middle, and that is no success.
         bool ended = said.LastOrDefault()?.EndsWith(" failed.") == true;
