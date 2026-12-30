@@ -48,7 +48,19 @@ desktop() {
   done
   stop 'the desktop is not ready'
 }
-give() { [ -z "${KEEP:-}" ] || { say 'done, and the VM stays ours'; exit; }; order shutdown || stop shutdown; [[ "$("$CVM" status)" == *'"state":"Off"'* ]] || stop 'the VM is not off'; order release || stop release; order status; say done; exit; }
+# The same happens while Windows turns itself off. The order is given once. After that only its end is awaited, for at most 20 minutes.
+off() {
+  local try said
+  order shutdown && return
+  for try in $(seq 80); do
+    said=$("$CVM" status)
+    [[ "$said" != *'"state":"Off"'* ]] || { [[ "$said" != *'"pending":"shutdown"'* ]] || order reconcile; return; }
+    [[ "$said" != *'"ok":true'* || "$said" == *'"pending":"shutdown"'* ]] || break
+    sleep 15
+  done
+  stop shutdown
+}
+give() { [ -z "${KEEP:-}" ] || { say 'done, and the VM stays ours'; exit; }; off; [[ "$("$CVM" status)" == *'"state":"Off"'* ]] || stop 'the VM is not off'; order release || stop release; order status; say done; exit; }
 
 # Only asking again keeps the place in the line, at least every five minutes. A VM that is ours already is used as it is, but only when it is off.
 reserve() {
