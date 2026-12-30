@@ -143,33 +143,33 @@ internal sealed class OperationTests
         Same(0, world.Engine.Unfinished.Length);
     }
 
-    /// <summary>Linux keeps a disk whose drive went away, although nothing of it can be read any more. The next connection needs no restart of WSL.</summary>
-    public async Task A_disk_connects_again_after_its_drive_was_away()
+    /// <summary>
+    /// WSL gives back no disk whose drive went away, also when Linux has let go of it. Whatever somebody tries with such a disk, nothing changes and the answer is the same. After a restart of WSL everything works again.
+    /// </summary>
+    public async Task Nothing_begins_with_a_disk_whose_drive_was_away_until_WSL_restarts()
     {
-        foreach (var (folder, auto) in new[] { ("/data", false), ("/data", true), ("/elsewhere", true) })
+        var works = new (string Name, Func<World, Task<Result>> Act)[]
         {
-            using var world = new World(auto);
+            ("connect", world => world.Engine.Connect(Main, world.Ubuntu.Info.Id, "/data")), ("connect elsewhere", world => world.Engine.Connect(Main, world.Debian.Info.Id, "/here", isMoved: true)),
+            ("disconnect", world => world.Engine.Disconnect(Main)), ("move", world => world.Engine.Move(Main, Moved)), ("move everything", world => world.Engine.MoveAll(Main, Other, "new")),
+            ("enlarge", world => world.Engine.Enlarge(Main, 96L << 30, true, true)), ("enlarge in place", world => world.Engine.Enlarge(Main, 96L << 30, false, true)), ("compact", world => world.Engine.Compact(Main, true, true)),
+            ("check", world => world.Engine.Check(Main)), ("repair", world => world.Engine.Repair(Main, accepted: true)), ("back up", world => world.Engine.Backup(Main, On('D', @"Backups"))),
+            ("clone", world => world.Engine.Clone(Main, On('D', @"Store\clone.vhdx"))), ("copy files", world => world.Engine.CopyFiles(Main, Other, new("new")))
+        };
+        foreach (var (name, act) in works)
+        {
+            using var world = new World(true);
             world.Pc.Replug('C');
-            Ok(await world.Engine.Connect(Main, world.Ubuntu.Info.Id, folder));
-            Same((Main, folder, 0), (string.Join(' ', world.Pc.Attached), string.Join(' ', world.Ubuntu.Mounts.Values), world.Pc.CutOff.Count));
-            Same(auto, world.Ubuntu.Auto.ContainsKey(world.Pc.Files[Main].Image));
-            world.Clean();
+            int did = world.Pc.Did.Count;
+            var refused = await act(world);
+            True(refused is { End: End.Refused, Code: Codes.CutOff }, $"{name}: {refused.End} {refused.Code} {refused.Detail}");
+            True(world.Pc.Did.Skip(did).All(what => what.Contains("open", StringComparison.OrdinalIgnoreCase)), $"{name}: {string.Join(", ", world.Pc.Did.Skip(did))}");
+            Same((name, "/data", 1, 0, 0, true), (name, string.Join(' ', world.Ubuntu.Mounts.Values), world.Pc.CutOff.Count, world.Pc.Attached.Count, world.Engine.Unfinished.Length, world.Data.Disk(Main)!.Connected));
+            var back = await world.Engine.Restart();
+            Same((name, true, Main, Main, "/data", 1), (name, back.Ok, back.Disks.Single().Disk.Path, back.Unconfirmed.Single().Path, world.Ubuntu.Mounts.Values.Single(), world.Ubuntu.Auto.Count));
+            Ok(await act(world));
+            world.Healthy();
         }
-    }
-
-    public async Task A_disk_whose_drive_was_away_connects_again_after_a_stop_at_any_moment()
-    {
-        int points = await AtEachPoint(
-            () => { var world = new World(true); world.Pc.Replug('C'); return world; },
-            world => world.Engine.Connect(Main, world.Ubuntu.Info.Id, "/data"),
-            async world =>
-            {
-                foreach (var open in world.Engine.Unfinished) Ok(await world.Engine.Continue(open.Id));
-                Ok(await world.Engine.Connect(Main, world.Ubuntu.Info.Id, "/data"));
-                Same((Main, "/data", 0), (string.Join(' ', world.Pc.Attached), string.Join(' ', world.Ubuntu.Mounts.Values), world.Pc.CutOff.Count));
-                world.Clean();
-            });
-        True(points > 8, $"Only {points} points.");
     }
 
     /// <summary>Whatever does not agree stops before anything is changed, and no answer speaks of a copy that nobody has seen.</summary>
@@ -177,67 +177,99 @@ internal sealed class OperationTests
     {
         using var world = new World();
         world.Pc.Replug('C');
-        async Task Stays(string code)
+        foreach (var (says, code) in new (Func<string>, string)[] { (() => LinuxDisk.Unclear, Codes.CutOff), (() => throw new Refusal("timeout"), "timeout") })
         {
+            world.Ubuntu.Reaches = says;
             Refused(code, await world.Engine.Connect(Main, world.Ubuntu.Info.Id, "/data"));
+            Refused(code, await world.Engine.Disconnect(Main));
             Same(("/data", 1, 0, 0), (world.Ubuntu.Mounts.Values.Single(), world.Pc.CutOff.Count, world.Pc.Attached.Count, world.Engine.Unfinished.Length));
         }
-        world.Ubuntu.Reaches = () => LinuxDisk.Unclear;
-        await Stays(Codes.CutOff);
-        world.Ubuntu.Reaches = () => throw new Refusal("timeout");
-        await Stays("timeout");
-        world.Ubuntu.Reaches = null;
-        world.Ubuntu.Busy = "/data is in use by nano (77).";
-        await Stays(Codes.Busy);
-        world.Ubuntu.Busy = null;
-        Ok(await world.Engine.Connect(Main, world.Ubuntu.Info.Id, "/data"));
-        world.Clean();
     }
 
-    /// <summary>WSL lets go only of the file that it had. When that was another one with the same ID, a restart of WSL is the way out.</summary>
-    public async Task What_WSL_does_not_let_go_of_leaves_with_its_restart()
+    /// <summary>Another file with the same ID gets the same answer while the dead disk is there. A copy that Linux can read is something else, and it stays a copy.</summary>
+    public async Task A_copy_is_told_apart_from_a_disk_whose_drive_was_away()
     {
-        foreach (bool isCopy in new[] { true, false })
+        using var world = new World();
+        string twin = On('D', @"Store\twin.vhdx");
+        world.Pc.Files[twin] = world.Pc.Files[Main].Copy(world.Pc.NewId());
+        Refused(Codes.Twin, await world.Engine.Connect(twin, world.Ubuntu.Info.Id, "/twin"));
+        world.Pc.Replug('C');
+        Refused(Codes.CutOff, await world.Engine.Connect(twin, world.Ubuntu.Info.Id, "/twin"));
+        Same((0, 1), (world.Pc.Attached.Count, world.Pc.CutOff.Count));
+        world.Pc.StopWsl();
+        world.Pc.Attached.Add(twin);  // Somebody else connects the copy.
+        Refused(Codes.Twin, await world.Engine.Connect(Main, world.Ubuntu.Info.Id, "/data"));
+        Same(twin, world.Pc.Attached.Single());
+    }
+
+    /// <summary>One restart brings back every disk of the drive. What the living disks still have is written first, whatever the dead ones say, and only the disks that lost something are named.</summary>
+    public async Task A_restart_brings_back_every_disk_whose_drive_was_away()
+    {
+        foreach (bool known in new[] { true, false })
         {
-            using var world = new World();
-            string path = isCopy ? On('D', @"Store\twin.vhdx") : Main;
-            if (isCopy)
-            {
-                world.Pc.Files[path] = world.Pc.Files[Main].Copy(world.Pc.NewId());
-                world.Data.Forget(Main);
-            }
-            else world.Pc.Stuck.Add(path);
+            using var world = new World(true);
+            string living = On('D', @"Store\living.vhdx");
+            var third = world.Add(living, [4]);
+            world.Data.Save(world.Saved(living) with { Mount = "/living", DistributionId = world.Ubuntu.Info.Id });
+            Ok(await world.Engine.Connect(Other, world.Ubuntu.Info.Id, "/other"));
+            Ok(await world.Engine.Connect(living, world.Ubuntu.Info.Id, "/living"));
+            if (!known) world.Data.Save(world.Data.Disk(Main)! with { Connected = false });  // The list does not know that Linux has it.
             world.Pc.Replug('C');
-            Refused(Codes.CutOff, await world.Engine.Connect(path, world.Ubuntu.Info.Id, "/data"));
-            Same((0, 1), (world.Pc.Attached.Count, world.Pc.CutOff.Count));
-            await world.Engine.Restart();
-            Ok(await world.Engine.Connect(path, world.Ubuntu.Info.Id, "/data"));
-            Same(path, world.Pc.Attached.Single());
-            world.Clean();
+            var steps = new List<string>();
+            var back = await world.Engine.Restart(step => steps.Add(step.Step));
+            Same((true, 3), (back.Ok, back.Disks.Length));
+            Same("look write unsure stop back back back", string.Join(' ', steps));
+            Same($"{Other} {Main}", string.Join(' ', back.Unconfirmed.Select(disk => disk.Path).Order()));
+            Same(third.Image, world.Ubuntu.Flushed.Single());  // Nobody asks for a write that cannot end.
+            Same("/data /living /other", string.Join(' ', world.Ubuntu.Mounts.Values.Order()));
+            world.Healthy();
         }
     }
 
-    public async Task A_disk_whose_drive_was_away_leaves_every_Linux()
+    /// <summary>A disk that Linux cannot write out says nothing about the ones after it.</summary>
+    public async Task Before_a_restart_every_disk_is_written_although_one_gives_no_answer()
     {
         using var world = new World();
-        var image = world.Pc.Files[Main].Image;
-        world.Debian.Running = true;
-        world.Debian.Mounts[image] = "/data";
-        world.Ubuntu.Others.Add("/data in Debian");
-        world.Pc.Replug('C');
-        Ok(await world.Engine.Connect(Main, world.Ubuntu.Info.Id, "/data"));
-        Same((0, "/data", 0), (world.Debian.Mounts.Count, world.Ubuntu.Mounts.Values.Single(), world.Pc.CutOff.Count));
+        Ok(await world.Engine.Connect(Other, world.Ubuntu.Info.Id, "/other"));
+        world.Ubuntu.Mute = world.Pc.Files[Main].Image;
+        world.Ubuntu.Flushed.Clear();
+        var back = await world.Engine.Restart();
+        Same((true, 2, Main), (back.Ok, world.Ubuntu.Flushed.Count, back.Unconfirmed.Single().Path));
     }
 
-    /// <summary>A restart brings back also what the list did not know as connected.</summary>
-    public async Task A_restart_brings_back_a_disk_whose_drive_was_away()
+    /// <summary>The drive is not back yet. The restart does not wait for it, brings back the others and names the disk that is missing.</summary>
+    public async Task A_restart_does_not_wait_for_a_drive_that_is_still_away()
     {
         using var world = new World();
-        world.Data.Save(world.Data.Disk(Main)! with { Connected = false });
-        world.Pc.Replug('C');
+        string far = On('D', @"Store\far.vhdx");
+        world.Add(far, [4]);
+        world.Data.Save(world.Saved(far) with { Mount = "/far", DistributionId = world.Ubuntu.Info.Id });
+        Ok(await world.Engine.Connect(far, world.Ubuntu.Info.Id, "/far"));
+        world.Pc.Unplug('D', out long free);
         var back = await world.Engine.Restart();
-        Same((true, 1), (back.Ok, back.Disks.Length));
+        Same((true, false, far), (back.Result.Ok, back.Ok, back.Unconfirmed.Single().Path));
+        Same(world.Pc.Files[Main].Image, world.Ubuntu.Flushed.Single());  // Nobody asks for a write that cannot end.
+        Same($"{Main} , {far} {Codes.DriveMissing}", string.Join(", ", back.Disks.Select(item => $"{item.Disk.Path} {item.Result.Code}")));
         Same("/data", world.Ubuntu.Mounts.Values.Single());
+        world.Pc.Free['D'] = free;
+        Ok(await world.Engine.Connect(far, world.Ubuntu.Info.Id, "/far"));
+        world.Healthy();
+    }
+
+    /// <summary>The person wanted this disk out, and its drive went away before WSL let go. The restart finishes that, and nothing connects it again.</summary>
+    public async Task A_disconnection_that_waits_ends_with_the_restart_after_its_drive_was_away()
+    {
+        using var world = new World();
+        world.Pc.Stuck.Add(Main);
+        Refused(Codes.Held, await world.Engine.Disconnect(Main));
+        world.Pc.Stuck.Clear();
+        world.Pc.Replug('C');
+        var open = world.Engine.Unfinished.Single();
+        Refused(Codes.CutOff, await world.Engine.Continue(open.Id));
+        Same(open.Id, world.Engine.Unfinished.Single().Id);
+        var back = await world.Engine.Restart();
+        Same((true, 0, Main), (back.Freed.Single().Result.Ok, back.Disks.Length, back.Freed.Single().Disk.Path));
+        Same((0, 0, false), (world.Engine.Unfinished.Length, world.Pc.Attached.Count, world.Data.Disk(Main)!.Connected));
         world.Clean();
     }
 
@@ -1104,7 +1136,7 @@ internal sealed class OperationTests
         var steps = new List<string>();
         var back = await world.Engine.Restart(step => steps.Add(step.Step));
         True(back.Ok, string.Join(", ", back.Disks.Select(item => $"{item.Disk.Path} {item.Result.End} {item.Result.Code}")));
-        Same("look write stop back back", string.Join(' ', steps));
+        Same("look write unsure stop back back", string.Join(' ', steps));
         Same(Main, string.Join(", ", back.Unconfirmed.Select(disk => disk.Path)));  // Linux could not write everything there, and the person hears it.
         Same("/data True, /other False", $"{world.Ubuntu.Mounts.Values.Single()} {world.Ubuntu.Auto.Count == 1}, {world.Debian.Mounts.Values.Single()} {world.Debian.Auto.Count == 1}");
         Same(1, world.Pc.Did.Count(what => what == "stop WSL"));

@@ -129,7 +129,7 @@ public sealed class MainWindow : AppShell
     /// <summary>What the button of a row says.</summary>
     internal static string Way(Do next) => Lang.Say(next switch
     {
-        Do.Connect => "do.connect", Do.Show => "do.show", Do.GoOn => "do.goOn", Do.PutBack => "do.putBack", Do.Repair => "do.repair", Do.Find => "do.find", Do.Place => "do.place", Do.Choose => "do.choose", Do.Free => "do.free", Do.Keep => "inside.keep", _ => "do.disconnect"
+        Do.Connect => "do.connect", Do.Show => "do.show", Do.GoOn => "do.goOn", Do.PutBack => "do.putBack", Do.Repair => "do.repair", Do.Find => "do.find", Do.Place => "do.place", Do.Choose => "do.choose", Do.Free => "do.free", Do.Keep => "inside.keep", Do.Restart => "restart.wsl", _ => "do.disconnect"
     });
 
     /// <summary>The menu of the page: what belongs to all disks, and how the list looks.</summary>
@@ -390,7 +390,7 @@ public sealed class MainWindow : AppShell
         bool names = kind == Verdict.Yes && next == Do.None && seen.OldNames > 0;
         var way = next switch
         {
-            Do.GoOn or Do.PutBack or Do.Repair or Do.Find or Do.Choose or Do.Free => new Command(Way(next), () => Next(path)),
+            Do.GoOn or Do.PutBack or Do.Repair or Do.Find or Do.Choose or Do.Free or Do.Restart => new Command(Way(next), () => Next(path)),
             Do.Keep => new Command(Way(next), () => Keep(path)),
             // The drive is nearly full, and the quickest help is another drive.
             Do.Show => new Command(Lang.Say("menu.move"), () => Move(All().First(row => row.Path == path))) { Off = Jobs.IsHeld(path) ? Lang.Say("menu.working") : null },
@@ -596,6 +596,7 @@ public sealed class MainWindow : AppShell
             case Do.Show: Open(moves[path]); break;
             case Do.Find: _ = Find(); break;
             case Do.Disconnect: _ = TakeAway(row); break;
+            case Do.Restart: _ = RestartWsl(row); break;
         }
     }
 
@@ -647,7 +648,11 @@ public sealed class MainWindow : AppShell
         await LookFirst();
         string[] running = ReferenceEquals(seen, before) ? [] : [.. seen!.Overview.Distributions.Where(view => view.Distribution.Running == true).Select(view => view.Distribution.Name)];
         string where = running.Length > 0 ? Rows.Names(running) : "Linux";
-        if (!await Ask(new ConfirmPanel(Lang.Say("restart.question"), Lang.Say("restart.verb"), wanted is null ? Lang.Say("restart.message", where) : Lang.Say(View(wanted.Path) is { Unfinished.Kind: Kind.Disconnect } ? "restart.messageFree" : "restart.messageFor", where, wanted.Title)).Goes(Lang.Say("restart.goes")).Stays(Lang.Say("restart.stays")))) return;
+        // A disk whose drive was away comes back by itself. What Linux could not write to it is lost, and the person hears that before the yes.
+        SavedDisk[] lost = [.. (seen?.Overview.Disks ?? []).Where(view => view.Code == Codes.CutOff && (view.Disk.Connected || view.Linux?.Folder is not null)).Select(view => view.Disk)];
+        string words = wanted is null || lost.Any(disk => disk.Path == wanted.Path) ? Lang.Say("restart.message", where) : Lang.Say(View(wanted.Path) is { Unfinished.Kind: Kind.Disconnect } ? "restart.messageFree" : "restart.messageFor", where, wanted.Title);
+        if (lost.Length > 0) words += " " + Lang.Count("restart.lost", lost.Length, Rows.All([.. lost.Select(Rows.Title)]));
+        if (!await Ask(new ConfirmPanel(Lang.Say("restart.question"), Lang.Say("restart.verb"), words).Goes(Lang.Say("restart.goes")).Stays(Lang.Say("restart.stays")))) return;
         var panel = new RestartPanel(this, wanted);
         if (Open(panel)) await panel.Begin();
     }

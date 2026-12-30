@@ -52,6 +52,8 @@ internal static partial class Tests
         ("disks-cut-off", () => new Sample().CutOff(), _ => { }),
         ("disk-cut-off", () => new Sample().CutOff(), screen => Chosen(screen, 1)),
         ("connect-cut-off", () => new Sample().CutOff(), screen => Row(screen, 2, "Connect").Wait(500)),
+        ("restart-cut-off", () => new Sample().CutOff(), screen => Row(screen, 1, "Restart WSL…").Wait(300)),
+        ("restarted-cut-off", () => new Sample().CutOff(), screen => Row(screen, 1, "Restart WSL…").Wait(300).Push("Restart WSL").Wait(700)),
         ("linux-gone", () => new Sample().WithoutTheirLinux(), screen => Chosen(screen, 2)),
         ("linux-gone-choose", () => new Sample().WithoutTheirLinux(), screen => Row(screen, 2, "Choose Linux…").Wait(500)),
         ("linux-gone-unknown", () => new Sample { KnowsGone = false }.WithoutTheirLinux(), screen => Row(screen, 2, "Choose Linux…").Wait(500)),
@@ -817,22 +819,52 @@ internal static partial class Tests
             Until(window, () => Seen(pc, "archive") is { State: WslDisks.State.Connected, NotBack: null }, () => "It was not connected: " + Shown(window));
             Until(window, () => !Shown(window).Contains("didn't come back"), () => "The window still says it: " + Shown(window));
         }),
-        ("A disk whose drive was away connects again, and one that Linux cannot judge leads to a restart of WSL", () =>
+        ("Disks whose drive was away lead to a restart of WSL, which says what is lost and brings them back", () =>
+        {
+            var pc = new Sample { Pace = TimeSpan.FromMilliseconds(200) }.CutOff(isAll: true);
+            using var window = new TestWindow(Window(pc));
+            Ready(window, 3);
+            Says(window, "Linux lost photos and archive while their drive was away. Restart WSL to use them again.", "The first line says that all is well");
+            foreach (string words in new[] { "Its drive was away", "Linux can't read it any more. Its last changes may be missing" }) Says(window, words, "The row does not say it");
+            Check(!Shown(window).Contains("copy", StringComparison.OrdinalIgnoreCase), "It speaks of a copy that nobody has seen: " + Shown(window));
+            Check(!Parts<Button>(window.Window).Any(button => button.IsVisible && System.Windows.Automation.AutomationProperties.GetName(button) is "Connect · photos" or "Connect · archive"), "It offers a connection that cannot work");
+            Row(window.Steps, 1, "Restart WSL…");
+            Says(window, "is closed. photos and archive come back afterwards. What Linux couldn't write to them any more is lost.", "The question does not say what is lost");
+            window.Invoke("Restart WSL");
+            Says(window, "Linux couldn't confirm this", "While WSL ends it looks as if everything were written");
+            Check(!Shown(window).Contains("WSL runs again."), "It came only after the end");
+            Until(window, () => Rows.IsShown(Seen(pc, "archive")) && Rows.IsShown(Seen(pc, "photos")), () => "They did not come back: " + Shown(window));
+            Says(window, "Linux didn't confirm this for photos and archive", "It does not name the disks that lost something");
+            Says(window, "Check the files on photos and archive that you changed last.", "Nobody says what to do now");
+            Check(!Shown(window).Contains("Connect photos"), "It offers to connect a disk that is back");
+            Check(Rows.All(["photos", "archive", "projects"]) == "photos, archive and projects", "It leaves out the name of a disk that lost something: " + Rows.All(["photos", "archive", "projects"]));
+        }),
+        ("The button above the list restarts WSL for a disk whose drive was away, and one that Linux cannot judge says so first", () =>
         {
             var pc = new Sample().CutOff();
             using var window = new TestWindow(Window(pc));
             Ready(window, 3);
-            Says(window, "Linux lost photos while its drive was away. Connect photos again.", "The first line says that all is well");
-            foreach (string words in new[] { "Its drive was away", "Linux can't read it any more. Connect it again", "Linux still shows it. Connect it again, or restart WSL" }) Says(window, words, "The row does not say it");
-            Check(!Shown(window).Contains("copy", StringComparison.OrdinalIgnoreCase), "It speaks of a copy that nobody has seen: " + Shown(window));
-            Row(window.Steps, 1, "Connect");
-            Until(window, () => Rows.IsShown(Seen(pc, "photos")), () => "It does not connect: " + Shown(window));
+            Says(window, "Linux lost photos while its drive was away. Restart WSL to use it again.", "The first line says that all is well");
+            Says(window, "Linux still shows it. Connect it again, or restart WSL", "The row does not say it");
             Row(window.Steps, 2, "Connect").Wait(500);
             Says(window, "Linux still shows this disk, though nothing in Windows uses its file.", "Nobody says why it does not connect");
             Check(!Rows.IsShown(Seen(pc, "archive")), "It is connected although nobody knows what Linux shows");
-            window.Steps.Press("Restart WSL…").Wait(300);
+            ((MainWindow)window.Window).ClosePanel();
+            window.Invoke("Restart WSL…");
+            Says(window, "photos and archive come back afterwards.", "The button above the list leads somewhere else");
             window.Invoke("Restart WSL");
             Until(window, () => Rows.IsShown(Seen(pc, "archive")) && Rows.IsShown(Seen(pc, "photos")), () => "They did not come back: " + Shown(window));
+        }),
+        ("A restart of WSL does not wait for a drive that is still away, and names its disk", () =>
+        {
+            var pc = new Sample { Pace = TimeSpan.FromMilliseconds(50) }.WithoutDrive("D");
+            using var window = new TestWindow(Window(pc));
+            Ready(window, 3);
+            _ = ((MainWindow)window.Window).RestartWsl();
+            Says(window, "Restart WSL?", "The question did not come");
+            window.Invoke("Restart WSL");
+            Says(window, "1 disk didn't come back", "It does not end, or it says that all is well");
+            Says(window, new Problem(new(WslDisks.End.Refused, Codes.DriveMissing)).Message, "Nobody says why");
         }),
         ("A disk that the account cannot open or change is never simply connected", () =>
         {

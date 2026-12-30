@@ -29,16 +29,18 @@ internal sealed class RestartPanel : SidePanel
             steps[0].Begin();
             back = await window.Work.RestartWsl(progress =>
             {
+                // Before WSL ends, so the line never says that everything is written when it is not.
+                if (progress.Step == "unsure") steps[0].Fail(Lang.Say("free.unsure"));
                 int next = progress.Step switch { "stop" => 1, "back" => 2, _ => 0 };
                 while (at < next)
                 {
-                    steps[at++].End();
-                    steps[at].Begin();
+                    if (steps[at].State == StepState.Running) steps[at].End();
+                    steps[++at].Begin();
                 }
             });
             if (!back.Result.Ok) throw Problem.In(job, back.Result);
             while (at < 2) steps[at++].End();
-            string unsure = Rows.Names([.. back.Unconfirmed.Select(Rows.Title)]);
+            string unsure = Rows.All([.. back.Unconfirmed.Select(Rows.Title)]);
             var away = back.Disks.Where(item => !item.Result.Ok).ToArray();
             if (unsure.Length > 0) steps[0].Fail(Lang.Say("restart.unsure", unsure));
             if (away.Length > 0) steps[2].Fail(Lang.Count("restart.away", away.Length)); else steps[2].End();
@@ -59,7 +61,7 @@ internal sealed class RestartPanel : SidePanel
         foreach (var (disk, result) in back?.Freed ?? []) (result.Ok ? free : wrong).Add(new Notice { Outcome = result.Ok ? Outcome.Verified : Outcome.Warning, Message = result.Ok ? Lang.Say("free.done", Rows.Title(disk)) : new Problem(result).Message, Details = result.Detail });
         Parts.Tell(stack, wrong);
         free.ForEach(notice => stack.Children.Add(notice));
-        if (wanted is null || back?.Result.Ok != true) return;
+        if (wanted is null || back?.Result.Ok != true || back.Disks.Any(item => item.Disk.Path == wanted.Path && item.Result.Ok)) return;
         // A disk that WSL would not give back is free by this, and it stays disconnected.
         if (back.Freed.Any(item => item.Disk.Path == wanted.Path)) SetButtons(new Command(Lang.Say("free.show"), () => window.Work.ShowFile(wanted.Path)).Button());
         else SetCommands(new Command(Lang.Say("care.connect", wanted.Title), () => { _ = window.Connect(wanted); }));

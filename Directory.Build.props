@@ -1,7 +1,7 @@
 <Project>
   <!-- The version of the application. Every build that somebody gets has a number of its own. The README names the same one, and scripts/build.py stops when they differ. -->
   <PropertyGroup>
-    <Version>1.0.0-rc.1.build.3</Version>
+    <Version>1.0.0-rc.1.build.4</Version>
   </PropertyGroup>
   <!-- The build of JSY Desktop. It stands here only. After a change: work.py FOLDER lock FEED, and the digests in scripts/packages.py. -->
   <PropertyGroup>

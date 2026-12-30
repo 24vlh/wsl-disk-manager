@@ -501,7 +501,7 @@ internal static partial class Tests
                     screen.Open(panel);
                     _ = panel.Begin();
                     Until(window, () => Shown(window).Contains("WSL runs again. projects and photos are back."), () => "It does not end well: " + Shown(window));
-                    Check(!Shown(window).Contains("Try again") && !Shown(window).Contains("didn't"), "It speaks of a fault that is not there: " + Shown(window));
+                    Check(!Shown(window).Contains("Try again") && !Shown(window).Contains("didn't") && !Shown(window).Contains("couldn't"), "It speaks of a fault that is not there: " + Shown(window));
                 }),
                 ("Podman stops without a container too, and the disk is free", () =>
                 {
@@ -668,7 +668,7 @@ internal static partial class Tests
                     {
                         (new Sample().WithRareStates(), "projects", "", "", "Disconnect it first."), (new Sample().WithRareStates(), "music", "Connect it first.", "", "Disconnect it first."),
                         (new Sample().WithRareStates(), "photos", "Connect it first.", "", ""), (new Sample().WithRareStates(), "videos", "Connect it first.", "", "Disconnect it first."),
-                        (new Sample().WithRareStates(), "notes", "Connect it first.", "", ""), (new Sample().CutOff(), "photos", "Connect it first.", "", ""), (new Sample().CutOff(), "archive", "Connect it first.", "", ""),
+                        (new Sample().WithRareStates(), "notes", "Connect it first.", "", ""), (new Sample().CutOff(), "photos", "Connect it first.", "Restart WSL first.", "Restart WSL first."), (new Sample().CutOff(), "archive", "Connect it first.", "", ""),
                         (new Sample().Halfway(Kind.Backup), "projects", "Connect it first.", "Finish or undo the stopped work first.", "Finish or undo the stopped work first.")
                     })
                     {

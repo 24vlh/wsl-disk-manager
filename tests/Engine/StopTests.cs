@@ -94,7 +94,7 @@ internal sealed class StopTests
     /// <summary>However a restart ends, no disk is lost, and asking for it again brings every disk back.</summary>
     public async Task A_restart_can_be_repeated_after_a_stop_at_every_point()
     {
-        Tried(await AtEachPoint(() => new(true), async world => (await world.Engine.Restart()).Result, async world =>
+        foreach (bool wasAway in new[] { false, true }) Tried(await AtEachPoint(() => { var world = new World(true); if (wasAway) world.Pc.Replug('C'); return world; }, async world => (await world.Engine.Restart()).Result, async world =>
         {
             await Continue(world);
             var back = await world.Engine.Restart();
@@ -566,10 +566,19 @@ internal sealed class StopTests
                     // A copy whose original is gone may be all that is left of the data.
                     string? copy = world.Pc.Files.Values.Any(disk => disk.Id == work.FileId || disk.Id == work.SourceId) || work.Kind is Kind.Create or Kind.TakeOut ? null : world.Pc.Files.GetValueOrDefault(work.Part)?.Id;
                     var said = new List<string>();
+                    // The app names this way out itself, and nothing else helps a disk whose drive was away.
+                    async Task<Result> Do(Func<Task<Result>> act)
+                    {
+                        var result = await act();
+                        if (result.Code != Codes.CutOff) return result;
+                        Ok((await world.Engine.Restart()).Result);
+                        said.Add("restart");
+                        return await act();
+                    }
                     async Task<bool> Try(string name, bool can, Func<Task<Result>> act)
                     {
                         if (!can) return false;
-                        var result = await act();
+                        var result = await Do(act);
                         said.Add($"{name} {result.End} {result.Code}".Trim());
                         at = string.Join(", ", said);
                         return result.Ok;
@@ -583,10 +592,10 @@ internal sealed class StopTests
                         if (!done && !Gone()) done = await Try("undo", Engine.CanUndo(Now()), () => world.Engine.Undo(work.Id));
                         if (!done && !Gone()) await Try("settle", Engine.CanSettle(Now()), () => world.Engine.Settle(work.Id));
                     }
-                    if (world.Data.Work(work.Id) is { IsDone: true } last) Ok(last.Step == "old" ? await world.Engine.Old(work.Id, false) : await world.Engine.Settle(work.Id));
+                    if (world.Data.Work(work.Id) is { IsDone: true } last) Ok(await Do(() => last.Step == "old" ? world.Engine.Old(work.Id, false) : world.Engine.Settle(work.Id)));
                     // A way back that could not connect the disk again leaves that as a question of its own.
                     foreach (var other in world.Engine.Unfinished)
-                        if (!(await world.Engine.Undo(other.Id)).Ok) Ok(await world.Engine.Settle(other.Id));
+                        if (!(await Do(() => world.Engine.Undo(other.Id))).Ok) Ok(await world.Engine.Settle(other.Id));
                     Same("", string.Join(", ", world.Data.Works.Select(left => $"{left.Kind} {left.Step} {left.Code}")));
                     if (work.Kind == Kind.Create) return;
                     True(copy is null || world.Pc.Files.Values.Any(disk => disk.Id == copy), $"The only copy was deleted at {work.Step}.");
@@ -597,7 +606,7 @@ internal sealed class StopTests
                     if (world.Pc.Files.TryGetValue(entry.Path, out var file) && file.Image == work.Image && !file.Errors && world.Pc.Free.ContainsKey(entry.Path[0]))
                     {
                         Same(file.Id, entry.FileId);
-                        Ok(await world.Engine.Disconnect(entry.Path));
+                        Ok(await Do(() => world.Engine.Disconnect(entry.Path)));
                         // The script may still have the old file. Linux cannot tell the two apart, so that one is disconnected first.
                         var again = await world.Engine.Connect(entry.Path, world.Debian.Info.Id, "/again");
                         if (world.Pc.Attached.Any(path => path != entry.Path && world.Pc.Files[path].Image == work.Image)) Refused(Codes.Twin, again);

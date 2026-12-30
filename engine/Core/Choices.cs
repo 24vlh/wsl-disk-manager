@@ -76,6 +76,7 @@ public sealed partial class Engine
         var work = run.Work;
         var saved = data.Disk(work.Path);
         bool isLoose = false;
+        await NotCutOff(target, work.Path, work.Image);
         foreach (var system in all.Where(item => item.Version == 2 && (item.Running == true || item.Id == target.Target.Id || saved is { Connected: true } && item.Id == saved.DistributionId)))
         {
             ILinux linux;

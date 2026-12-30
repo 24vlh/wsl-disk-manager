@@ -82,6 +82,8 @@ Added on 29 December 2026, with the first half of the new screens. The rows with
 | P13 | A new disk is stopped at any moment | Nothing of it is left, or it has a row with both ways out | C, W |
 | P14 | The account may only read a disk, or not open it | Said in the row. Never "Connected" alone | C, W, V |
 | P15 | The Linux of a disk is off, and another one runs and sees the disk | The row says which Linux is off, and nobody is told to disconnect it. After *Restart WSL* it is back in its own Linux | C, V |
+| P16 | The drive of connected disks was unplugged while WSL was on, and it is back | Nothing begins with such a disk, and nothing speaks of a copy. The row says that its last changes may be missing. *Restart WSL* writes the other disks and brings all of them back. A real copy with the same ID is still refused | C, W, V |
+| P17 | The same, and the drive is still away | *Restart WSL* names its disk and waits for nothing | C, W |
 
 ## Files, copies and several disks
 

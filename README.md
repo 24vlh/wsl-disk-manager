@@ -15,8 +15,8 @@ A disk is one file on Windows, such as `projects.vhdx`. Linux sees it as a folde
 
 You need Windows 11 on a PC with an Intel or AMD processor, and a WSL that answers `wsl --version` with a number. Your Linux has to run as WSL 2 and needs Python 3.9 or later. When Python or the tools for disks are missing there, the app offers to install them, and it asks first. If WSL is missing or too old, the app shows the command that installs it.
 
-1. Download `WSL-Disk-Manager-1.0.0-rc.1.build.3-win-x64.zip` and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/24vlh/wsl-disk-manager/releases).
-2. In PowerShell, run `Get-FileHash .\WSL-Disk-Manager-1.0.0-rc.1.build.3-win-x64.zip` and compare the result with the line in `SHA256SUMS.txt`.
+1. Download `WSL-Disk-Manager-1.0.0-rc.1.build.4-win-x64.zip` and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/24vlh/wsl-disk-manager/releases).
+2. In PowerShell, run `Get-FileHash .\WSL-Disk-Manager-1.0.0-rc.1.build.4-win-x64.zip` and compare the result with the line in `SHA256SUMS.txt`.
 3. Extract the ZIP where you want to keep the app. It holds one folder, `wsl-disk-manager`. Open **WSL Disk Manager.exe** in it.
 
 Nothing is installed, and .NET is included. The program is not signed, so Windows may ask once whether to open it.
@@ -32,6 +32,7 @@ The app needs no administrator rights. If a disk file belongs to an administrato
 | Look for disks and backups in a folder, on a drive or on the whole PC | **Find disks…** in the menu beside **Open files…** |
 | Choose the Linux and the folder of a disk, and whether it returns after a restart | **Linux, folder and restart…** in the menu of the disk |
 | Take a disk away, for example to unplug its drive | **Disconnect** in its row |
+| Use disks again after their drive was unplugged while WSL was on | **Restart WSL…** in the row |
 | Move the files to a new disk, another disk or another drive | **Move everything…** in the menu of the disk |
 | Copy files or folders to another disk | **Copy files to another disk…** in the menu of the disk |
 | Make a second, independent disk with the same files | **Make an independent copy…** in the details of the disk, or **Make a second disk from it…** in a backup |

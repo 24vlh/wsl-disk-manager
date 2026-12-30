@@ -1,7 +1,7 @@
 namespace WslDisks;
 
 /// <param name="Disks">Every disk that was connected before, and how its connection ended.</param>
-/// <param name="Unconfirmed">Disks whose Linux did not answer any more. Nobody can say whether it had written everything.</param>
+/// <param name="Unconfirmed">Disks whose Linux did not answer any more, or whose drive went away. Nobody can say whether everything was written.</param>
 public sealed record Restarted(Result Result, (SavedDisk Disk, Result Result)[] Disks, SavedDisk[] Unconfirmed)
 {
     public bool Ok => Result.Ok && Disks.All(item => item.Result.Ok);
@@ -35,15 +35,18 @@ public sealed partial class Engine
                     continue;
                 }
                 if (!view.Disk.Connected && view.Linux?.Folder is null) continue;
-                if ((view.Linux?.Folder ?? view.Disk.Mount) is { } folder && (view.Distribution?.Id ?? view.Disk.DistributionId) is { } home)
-                    before.Add((view.Disk, home, folder, view.IsOnce || view.Linux is { Folder: not null, Rule: null }));
+                if ((view.Linux?.Folder ?? view.Disk.Mount) is not { } folder || (view.Distribution?.Id ?? view.Disk.DistributionId) is not { } home) continue;
+                before.Add((view.Disk, home, folder, view.IsOnce || view.Linux is { Folder: not null, Rule: null }));
+                // Its drive went away. Linux can write nothing there, and asking for it may never end.
+                if (view.Linux is { State: LinuxDisk.CutOff or LinuxDisk.Unclear } || view is { Linux.IsAttached: true, File.Fault: Codes.DriveMissing or Codes.FileMissing }) unconfirmed.Add(view.Disk);
             }
             Tell("write");
             foreach (var home in seen.Distributions.Where(view => view.Distribution is { Version: 2, Running: true }))
             {
-                var disks = before.Where(item => item.Distribution == home.Distribution.Id).Select(item => item.Disk).ToArray();
-                if (disks.Length > 0 && !await Write(home, disks, cancel)) unconfirmed.AddRange(disks);
+                var disks = before.Where(item => item.Distribution == home.Distribution.Id).Select(item => item.Disk).Except(unconfirmed).ToArray();
+                if (disks.Length > 0) unconfirmed.AddRange(await Unwritten(home, disks, cancel));
             }
+            if (unconfirmed.Count > 0) Tell("unsure");
             using var gate = await wsl.Gate(step => progress?.Invoke(step), cancel);
             cancel.ThrowIfCancellationRequested();  // It may have waited here.
             Tell("stop");  // From here on nothing can be taken back.
@@ -64,17 +67,19 @@ public sealed partial class Engine
         return new(new(End.Done), [.. ends], [.. unconfirmed]) { Freed = [.. freed] };
     });
 
-    /// <summary>Linux writes everything to these disks. False when it does not answer or could not write it.</summary>
-    private async Task<bool> Write(DistributionView home, SavedDisk[] disks, CancellationToken cancel)
+    /// <summary>Linux writes everything to these disks, to each one by itself. These are the ones for which it does not answer or could not do it.</summary>
+    private async Task<SavedDisk[]> Unwritten(DistributionView home, SavedDisk[] disks, CancellationToken cancel)
     {
-        if (!home.Answered) return false;
+        if (!home.Answered) return disks;
         try
         {
             await using var linux = await wsl.Open(home.Distribution, _ => { }, cancel);
-            bool all = true;
-            foreach (var disk in disks) all &= (await linux.Flush(disk.Image, _ => { }, cancel)).Notes is null or [];
-            return all;
+            var left = new List<SavedDisk>();
+            foreach (var disk in disks)
+                try { if ((await linux.Flush(disk.Image, _ => { }, cancel)).Notes is { Length: > 0 }) left.Add(disk); }
+                catch (Refusal) { left.Add(disk); }
+            return [.. left];
         }
-        catch (Refusal) { return false; }
+        catch (Refusal) { return disks; }
     }
 }

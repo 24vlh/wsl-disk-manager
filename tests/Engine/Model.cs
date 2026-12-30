@@ -79,6 +79,10 @@ internal sealed class Pc : IDiskFiles, IWsl
         public Func<string>? Reaches;
         public bool RefusesHalfway;
         public Queue<string[]> LostWrites = [];
+        /// <summary>The disks that somebody asked it to write out.</summary>
+        public readonly List<Guid> Flushed = [];
+        /// <summary>Of this disk it does not say whether everything is written.</summary>
+        public Guid? Mute;
         public string[] MissingTools = [], SeldomMissing = [];
         /// <summary>It has no Python 3, so no helper starts there.</summary>
         public bool NoPython;
@@ -93,7 +97,10 @@ internal sealed class Pc : IDiskFiles, IWsl
 
     public readonly Dictionary<string, Disk> Files = new(WslDisks.Rules.Paths);
     public readonly HashSet<string> Attached = new(WslDisks.Rules.Paths), OpenInWindows = new(WslDisks.Rules.Paths), Taken = new(WslDisks.Rules.Paths), Stuck = new(WslDisks.Rules.Paths), KeepsItsRight = new(WslDisks.Rules.Paths), StillCounted = new(WslDisks.Rules.Paths);
-    /// <summary>What WSL had when a drive went away, by its path. As a real WSL does, it keeps the old connection until it gives this path back or stops. Linux shows the disk ID all that time and can read nothing on it, while Windows calls the file free as soon as the drive is back.</summary>
+    /// <summary>
+    /// What WSL had when a drive went away, by its path. Linux shows the disk ID all that time and can read nothing on it, while Windows calls the file free as soon as the drive is back.
+    /// A real WSL keeps such a connection until it ends. Asked to give it back, it takes the folder away and refuses with "Operation not permitted", and Linux keeps showing the disk.
+    /// </summary>
     public readonly Dictionary<string, Disk> CutOff = new(WslDisks.Rules.Paths);
     public readonly List<Linux> Systems = [];
     public readonly List<string> Did = [];
@@ -522,10 +529,15 @@ internal sealed class Pc : IDiskFiles, IWsl
     public Task Detach(string path)
     {
         Tick("");
+        if (CutOff.TryGetValue(path, out var dead))
+        {
+            foreach (var system in Systems) system.Mounts.Remove(dead.Image);
+            throw new Refusal(Codes.Detach, "The disk failed to detach: Operation not permitted.");
+        }
         if (Files.TryGetValue(path, out var disk) && Systems.Any(system => system.Mounts.ContainsKey(disk.Image))) throw new Refusal(Codes.Busy, "Detached while mounted.");
-        if (Stuck.Contains(path) && (Attached.Contains(path) || CutOff.ContainsKey(path))) throw new Refusal(Codes.Held);
+        if (Stuck.Contains(path) && Attached.Contains(path)) throw new Refusal(Codes.Held);
         // It answers for the path that it was given. Another file with the same ID stays as it is.
-        if (!(Attached.Remove(path) | CutOff.Remove(path))) throw new Refusal(Codes.FileMissing);
+        if (!Attached.Remove(path)) throw new Refusal(Codes.FileMissing);
         Tick("detach " + path);
         if (!KeepsItsRight.Contains(path)) return Task.CompletedTask;
         StillCounted.Add(path);  // As WSL 3.0.5 does when Windows does not let it take its right from the file.
@@ -583,6 +595,9 @@ internal sealed class Helper(Pc pc, Pc.Linux linux) : ILinux
     public Task<Answer> Flush(Guid image, Action<Progress> progress, CancellationToken cancel)
     {
         pc.Tick("");
+        linux.Flushed.Add(image);
+        if (linux.Mute == image) throw new Refusal("timeout");
+        if (pc.IsCutOff(image)) return Task.FromResult(new Answer(Notes: ["Input/output error"]));
         return Task.FromResult(new Answer(Notes: linux.LostWrites.TryDequeue(out var lost) ? lost : null));
     }
 
@@ -675,6 +690,8 @@ internal sealed class Helper(Pc pc, Pc.Linux linux) : ILinux
         if (linux.Busy is { } program && linux.Mounts.ContainsKey(image)) throw new Refusal(Codes.Busy, $"In use by {program}.", ("programs", program));
         linux.Mounts.Remove(image);
         pc.Tick("");
+        // The folder is gone, and then the script cannot open the disk to see whether it is free. Its line stays.
+        if (pc.IsCutOff(image)) throw new Refusal("linux", "Linux reported a problem: [Errno 6] No such device or address: '/dev/sdf'");
         if (linux.RefusesHalfway) throw new Refusal("other", "The disk is unmounted, but a file could not be written.");
         linux.Rules.Remove(image);
         linux.Names.Remove(image);

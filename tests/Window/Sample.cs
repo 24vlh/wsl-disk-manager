@@ -261,10 +261,10 @@ internal sealed partial class Sample : IDiskWork
     public Sample Paused() { pause = new(Began.AddHours(1), SilentLinux.Length > 0 ? SilentLinux : null); return this; }
     /// <summary>It should have come back after the restart, and did not.</summary>
     public Sample Late() { disks[2] = disks[2] with { Returns = true, NotBack = $"WSL could not attach {disks[2].Path}. The file is being used by another process." }; return this; }
-    /// <summary>The drive with two disks went away and came back while WSL ran. Of the second one Linux does not say whether it still reaches it.</summary>
-    public Sample CutOff()
+    /// <summary>The drive with two disks went away and came back while WSL ran. The list still has both as connected. Of the second one Linux does not say whether it still reaches it.</summary>
+    public Sample CutOff(bool isAll = false)
     {
-        for (int at = 1; at < 3; at++) disks[at] = disks[at] with { Connected = false, Returns = true, Is = at == 1 ? State.CutOff : State.Unknown, Code = Codes.CutOff };
+        for (int at = 1; at < 3; at++) disks[at] = disks[at] with { Connected = true, Returns = true, Is = at == 1 || isAll ? State.CutOff : State.Unknown, Code = Codes.CutOff };
         return this;
     }
     /// <summary>Nothing is left of the connection from before its drive was away.</summary>
@@ -458,7 +458,9 @@ internal sealed partial class Sample : IDiskWork
     public string? Silent { get; init; }
     public async Task<Restarted> RestartWsl(Action<Progress>? progress = null)
     {
-        foreach (string step in new[] { "look", "write", "stop", "back" })
+        // Linux can write nothing to a disk whose drive was away or is away.
+        var lost = disks.Where(disk => disk.Code == Codes.CutOff || disk is { Missing: true, Connected: true } || disk.Connected && (disk.Title ?? disk.Name) == Silent).Select(disk => disk.Path).ToHashSet();
+        foreach (string step in (string[])["look", "write", .. lost.Count > 0 ? ["unsure"] : Array.Empty<string>(), "stop", "back"])
         {
             progress?.Invoke(new(step));
             await Task.Delay(Pace);
@@ -468,10 +470,10 @@ internal sealed partial class Sample : IDiskWork
         HoldsFor = 0;
         var freed = (await Look()).Overview.Disks.Where(Rows.IsStuck).Select(view => view.Disk).ToArray();
         foreach (var disk in freed) Set(disk.Path, Freed);
-        foreach (string path in disks.Where(disk => disk.Code == Codes.CutOff).Select(disk => disk.Path).ToArray()) Set(path, disk => Whole(disk) with { Connected = true });
+        foreach (string path in disks.Where(disk => disk.Code == Codes.CutOff).Select(disk => disk.Path).ToArray()) Set(path, Whole);
         var saved = (await Look()).Overview.Disks.Where(view => view.Disk.Connected).Select(view => view.Disk).ToArray();
         if (Away is { } name) Set(disks.First(disk => disk.Name == name).Path, disk => disk with { Connected = false, Is = State.OpenInWindows });
-        return new(new(End.Done), [.. saved.Select(disk => (disk, new Result(disk.Title == Away ? End.Refused : End.Done, disk.Title == Away ? Codes.OpenInWindows : "")))], [.. saved.Where(disk => disk.Title == Silent)]) { Freed = [.. freed.Select(disk => (disk, new Result(End.Done)))] };
+        return new(new(End.Done), [.. saved.Select(disk => (disk, One(disk.Path).Missing ? new Result(End.Refused, Codes.DriveMissing) : new Result(disk.Title == Away ? End.Refused : End.Done, disk.Title == Away ? Codes.OpenInWindows : "")))], [.. saved.Where(disk => lost.Contains(disk.Path))]) { Freed = [.. freed.Select(disk => (disk, new Result(End.Done)))] };
     }
 
     /// <summary>What a disconnection leaves. A place that was only for once is forgotten.</summary>
@@ -622,7 +624,7 @@ internal sealed partial class Sample : IDiskWork
         await Task.Delay(Pace, cancel);
         var disk = One(path);
         if (disk.Missing) return new(End.Refused, Codes.DriveMissing);
-        if (disk is { Is: State.Unknown, Code: Codes.CutOff }) return new(End.Refused, Codes.CutOff);
+        if (disk.Code == Codes.CutOff) return new(End.Refused, Codes.CutOff);
         if (place is null && !disk.Home.IsMade) return new(End.Refused, Codes.NoChoice);
         var (linux, folder) = place is null ? (disk.Home.Distribution!.Value, disk.Home.Folder!) : (place.Linux, place.Folder);
         if (systems.All(system => system.Id != linux)) return new(End.Refused, Codes.NoLinux);
@@ -632,7 +634,7 @@ internal sealed partial class Sample : IDiskWork
         int at = systems.FindIndex(system => system.Id == linux);
         systems[at] = systems[at] with { Running = true };
         bool isOnce = place?.IsOnce == true;
-        Set(path, one => Whole(one) with { Connected = true, NotBack = null, IsForeign = false, Linux = linux, Folder = folder, IsOnce = isOnce, Choice = isOnce ? one.Home : null, Returns = isOnce ? one.Returns : place?.Returns ?? one.Returns, Last = Began.AddHours(1) });
+        Set(path, one => one with { Connected = true, NotBack = null, IsForeign = false, Linux = linux, Folder = folder, IsOnce = isOnce, Choice = isOnce ? one.Home : null, Returns = isOnce ? one.Returns : place?.Returns ?? one.Returns, Last = Began.AddHours(1) });
         return new(End.Done) { Folder = folder, Distribution = linux };
     }
 

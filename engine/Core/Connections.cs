@@ -208,6 +208,8 @@ public sealed partial class Engine
     {
         var work = run.Work;
         run.Cancel.ThrowIfCancellationRequested();
+        // A new disconnection has no record yet. One that stopped before keeps its own, and the restart of WSL finishes it.
+        await NotCutOff(linux, work.Path, work.Image);
         run.Tell("flush");
         Hear(run, await linux.Flush(work.Image, run.Tell, run.Cancel));
         run.Cancel.ThrowIfCancellationRequested();
@@ -239,7 +241,7 @@ public sealed partial class Engine
             }
             else if (returns && work.Auto == false) returns = (await linux.Auto(work.Image, false, work.Path)).Auto;
             if (returns) await Mark(run, linux);
-            if (answer.State == "shared" || answer is { State: "attached", Folder: null }) await LeaveOthers(run, all, linux, work.Image, work.Capacity);
+            if (answer.State == "shared" || answer is { State: "attached", Folder: null }) await LeaveOthers(run, all, linux);
             var file = files.Read(work.Path);
             // The names must be freed also when the file is gone.
             bool gone = file.Fault is Codes.FileMissing or Codes.DriveMissing;
@@ -297,15 +299,15 @@ public sealed partial class Engine
     }
 
     /// <summary>A script, or this app in another place, may have connected the disk in a second distribution.</summary>
-    private async Task LeaveOthers(Run run, Distribution[] all, ILinux first, Guid image, long capacity)
+    private async Task LeaveOthers(Run run, Distribution[] all, ILinux first)
     {
         foreach (var system in all.Where(item => item is { Version: 2, Running: true } && item.Id != first.Target.Id))
         {
             try
             {
                 await using var other = await wsl.Open(system, run.Tell, run.Cancel);
-                if ((await other.Look([image])).Disks.Any(disk => disk.Image == image && (disk.IsConnected || disk.Rule is not null)))
-                    Hear(run, await other.Disconnect(image, capacity));
+                if ((await other.Look([run.Work.Image])).Disks.Any(disk => disk.Image == run.Work.Image && (disk.IsConnected || disk.Rule is not null)))
+                    Hear(run, await other.Disconnect(run.Work.Image, run.Work.Capacity));
             }
             catch (Refusal refusal) when (refusal.Code is Codes.Python or Codes.Start) { }
         }
