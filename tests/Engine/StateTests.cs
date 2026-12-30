@@ -147,6 +147,43 @@ internal sealed class StateTests
         Same(State.Connected, await Now(world, Main));
     }
 
+    /// <summary>The drive went away and came back while a program kept WSL awake. Nothing is left of the connection, and there is no copy.</summary>
+    public async Task A_disk_whose_drive_was_away_is_no_copy()
+    {
+        using var world = new World();
+        world.Pc.Unplug('C', out long free);
+        Same(State.DriveMissing, await Now(world, Main));
+        world.Pc.Free['C'] = free;
+        var did = world.Pc.Did.Count;
+        var view = (await world.Engine.Look()).Disks.Single(row => row.Disk.Path == Main);
+        Same((State.CutOff, Codes.CutOff, false), (view.State, view.Code, view.Linux!.IsConnected));
+        Same((did, 1), (world.Pc.Did.Count, world.Pc.CutOff.Count));
+        foreach (var says in new Func<string>[] { () => LinuxDisk.Unclear, () => throw new Refusal("timeout") })  // Then nobody speaks of a copy either.
+        {
+            world.Ubuntu.Reaches = says;
+            view = (await world.Engine.Look()).Disks.Single(row => row.Disk.Path == Main);
+            Same((State.Unknown, Codes.CutOff), (view.State, view.Code));
+        }
+        world.Ubuntu.Reaches = null;
+        world.Ubuntu.Mounts.Clear();  // Somebody took it out of its folder by hand.
+        Same(State.CutOff, await Now(world, Main));
+        world.Pc.CutOff.Clear();
+        Same(State.Off, await Now(world, Main));
+    }
+
+    /// <summary>The list does not know the other file. Linux can read what it shows, and that is the proof.</summary>
+    public async Task A_copy_that_nobody_saved_is_still_told_apart()
+    {
+        using var world = new World();
+        string twin = On('D', "twin.vhdx");
+        world.Pc.Files[twin] = world.Pc.Files[Main].Copy(world.Pc.NewId());
+        world.Data.Save(world.Saved(twin));
+        world.Data.Forget(Main);
+        Same(State.Twin, await Now(world, twin));
+        world.Pc.Replug('C');
+        Same(State.CutOff, await Now(world, twin));
+    }
+
     public async Task Looking_changes_nothing()
     {
         using var world = new World(auto: true);

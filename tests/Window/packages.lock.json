@@ -28,7 +28,7 @@
         "type": "Project",
         "dependencies": {
           "JSY.Desktop.Wpf": "[1.0.0-rc.2.build.16, 1.0.0-rc.2.build.16]",
-          "WslDisks.Windows": "[1.0.0-rc.1.build.2, )"
+          "WslDisks.Windows": "[1.0.0-rc.1.build.3, )"
         }
       },
       "WslDisks.Core": {
@@ -37,7 +37,7 @@
       "WslDisks.Windows": {
         "type": "Project",
         "dependencies": {
-          "WslDisks.Core": "[1.0.0-rc.1.build.2, )"
+          "WslDisks.Core": "[1.0.0-rc.1.build.3, )"
         }
       }
     },

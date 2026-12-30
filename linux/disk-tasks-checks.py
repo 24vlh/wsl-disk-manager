@@ -2,6 +2,7 @@
 import ast
 import contextlib
 import ctypes
+import errno
 import fcntl
 import json
 import os
@@ -13,6 +14,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from types import SimpleNamespace
 import unittest
@@ -908,6 +910,61 @@ class Session(unittest.TestCase):
         space['work'].assert_called_once_with('nsenter', '--mount=/proc/1/ns/mnt', 'sync', '-f', '--', '/data', stop=False)
         space['work'].return_value = 1, b"sync: error syncing '/data': Input/output error"
         self.assertIn('Input/output error', space['REQUESTS']['flush'](IMAGE)['notes'][0])
+
+    def test_reads_from_the_disk_and_not_from_memory(self):
+        space, size = fresh(), 4 << 30
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder)/'disk'
+            with open(file, 'wb') as made:
+                made.truncate(size)
+            asked, real = [], os.open
+            def opens(path, flags, *more):
+                asked.append(flags & os.O_DIRECT and flags & os.O_ACCMODE == os.O_RDONLY)
+                return real(path, flags & ~os.O_DIRECT, *more)  # The folder for temporary files may lie in memory.
+            with mock.patch.object(os, 'open', opens):
+                self.assertEqual(['zeros'] * 8, space['answers'](str(file), size))
+                self.assertTrue(asked and all(asked))
+                with open(file, 'r+b') as made:
+                    made.seek((3 << 27) + 1080)
+                    made.write(b'S')
+                self.assertEqual(['zeros', 'zeros', 'data'], space['answers'](str(file), size))
+                with mock.patch.object(os, 'preadv', side_effect=OSError(errno.EIO, 'Input/output error')):
+                    self.assertEqual([errno.EIO] * 8, space['answers'](str(file), size))
+                    self.assertEqual([errno.EIO] * 3, space['answers'](str(file), 64 << 20))
+                self.assertEqual([errno.ENOENT] * 8, space['answers'](str(file) + 'x', size))
+
+    def test_only_a_disk_that_gives_nothing_back_is_cut_off(self):
+        """A copy with the same ID can still be read. Whoever takes it for a dead one ends the work of somebody."""
+        space = fresh()
+        dead = [errno.EIO] * 8
+        table = (
+            ('detached', []),
+            ('attached', [['data']]),
+            ('cut-off', [dead]),
+            ('cut-off', [[errno.ENXIO] * 8]),
+            ('cut-off', [[errno.EIO, 'zeros', errno.EIO, 'zeros']]),  # What was never written has no place in the file.
+            ('attached', [[errno.EIO, 'data']]),  # Only its beginning is damaged.
+            ('unclear', [['zeros'] * 8]),
+            ('unclear', [['zeros', errno.EIO]]),
+            ('unclear', [[errno.EACCES] * 8]),
+            ('unclear', [[errno.EIO, errno.EACCES]]),
+            ('unclear', [dead, dead]),
+            ('attached', [dead, ['data']]))
+        for state, found in table:
+            disks = {f'sd{letter}': answer for letter, answer in zip('bcd', found)}
+            space['devices'] = lambda: [('sda', '8:0', '1', OTHER, 5), *((name, '8:16', '2', IMAGE, 6) for name in disks)]
+            space['answers'] = mock.Mock(side_effect=lambda device, size: disks[device.removeprefix('/dev/')])
+            with self.subTest(found):
+                self.assertEqual(dict(state=state), space['REQUESTS']['reach'](IMAGE))
+                self.assertEqual({('/dev/' + name, 6) for name in disks}, {call.args for call in space['answers'].call_args_list})
+
+    def test_a_disk_that_does_not_answer_is_unclear(self):
+        space, ends = fresh(), threading.Event()
+        self.addCleanup(ends.set)
+        space['devices'] = lambda: [('sdb', '8:16', '2', IMAGE, 6)]
+        space['answers'] = lambda device, size: ends.wait(60)
+        self.assertEqual(dict(state='unclear'), space['reach'](IMAGE, .2))
+        ends.set()
 
     def test_a_finished_change_is_never_an_error(self):
         space = fresh()

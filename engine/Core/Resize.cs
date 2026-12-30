@@ -186,10 +186,10 @@ public sealed partial class Engine
         }
     }
 
-    /// <summary>Takes back a file that an earlier attempt left attached. A disk that somebody uses in a folder is not touched.</summary>
+    /// <summary>Takes back a file that an earlier attempt left attached, also when its drive was away since then. A disk that somebody uses in a folder is not touched.</summary>
     private async Task LetGo(Run run, ILinux linux, string path, Guid image)
     {
-        if (files.Read(path) is not { InUse: true }) return;
+        if (files.Read(path).InUse is null) return;
         if ((await linux.Look([image])).Disks.Any(disk => disk.Image == image && disk is { IsAttached: true, IsConnected: false }))
             using (await wsl.Gate(run.Tell, default)) await Detach(run, linux, path, image);
     }

@@ -548,6 +548,7 @@ internal sealed class StopTests
                 world.Debian.Rules[disk.Image] = world.Debian.Mounts[disk.Image] = "/script";
                 disk.Modified = disk.Modified.AddMinutes(1);
             }),
+            ("every drive was away while WSL went on", false, (world, _, _) => { foreach (var drive in world.Pc.Free.Keys.ToArray()) world.Pc.Replug(drive); }),
             ("both are unhealthy", false, (world, work, _) => { foreach (var disk in world.Pc.Files.Values.Where(disk => disk.Image == work.Image)) (disk.Errors, disk.NeedsDecision) = (true, true); })
         };
         await Each(firsts, events, async (first, outside, undo, wrong) =>

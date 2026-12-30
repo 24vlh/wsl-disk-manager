@@ -49,6 +49,9 @@ internal static partial class Tests
         ("disk-unsure", () => new Sample().WithRareStates(), screen => Chosen(screen, 9)),
         ("disk-read-only", () => new Sample().WithRareStates(), screen => Chosen(screen, 10)),
         ("disk-not-back", () => new Sample().Late(), screen => Chosen(screen, 2)),
+        ("disks-cut-off", () => new Sample().CutOff(), _ => { }),
+        ("disk-cut-off", () => new Sample().CutOff(), screen => Chosen(screen, 1)),
+        ("connect-cut-off", () => new Sample().CutOff(), screen => Row(screen, 2, "Connect").Wait(500)),
         ("linux-gone", () => new Sample().WithoutTheirLinux(), screen => Chosen(screen, 2)),
         ("linux-gone-choose", () => new Sample().WithoutTheirLinux(), screen => Row(screen, 2, "Choose Linux…").Wait(500)),
         ("linux-gone-unknown", () => new Sample { KnowsGone = false }.WithoutTheirLinux(), screen => Row(screen, 2, "Choose Linux…").Wait(500)),
@@ -813,6 +816,23 @@ internal static partial class Tests
             window.Invoke("Connect");
             Until(window, () => Seen(pc, "archive") is { State: WslDisks.State.Connected, NotBack: null }, () => "It was not connected: " + Shown(window));
             Until(window, () => !Shown(window).Contains("didn't come back"), () => "The window still says it: " + Shown(window));
+        }),
+        ("A disk whose drive was away connects again, and one that Linux cannot judge leads to a restart of WSL", () =>
+        {
+            var pc = new Sample().CutOff();
+            using var window = new TestWindow(Window(pc));
+            Ready(window, 3);
+            Says(window, "Linux lost photos while its drive was away. Connect photos again.", "The first line says that all is well");
+            foreach (string words in new[] { "Its drive was away", "Linux can't read it any more. Connect it again", "Linux still shows it. Connect it again, or restart WSL" }) Says(window, words, "The row does not say it");
+            Check(!Shown(window).Contains("copy", StringComparison.OrdinalIgnoreCase), "It speaks of a copy that nobody has seen: " + Shown(window));
+            Row(window.Steps, 1, "Connect");
+            Until(window, () => Rows.IsShown(Seen(pc, "photos")), () => "It does not connect: " + Shown(window));
+            Row(window.Steps, 2, "Connect").Wait(500);
+            Says(window, "Linux still shows this disk, though nothing in Windows uses its file.", "Nobody says why it does not connect");
+            Check(!Rows.IsShown(Seen(pc, "archive")), "It is connected although nobody knows what Linux shows");
+            window.Steps.Press("Restart WSL…").Wait(300);
+            window.Invoke("Restart WSL");
+            Until(window, () => Rows.IsShown(Seen(pc, "archive")) && Rows.IsShown(Seen(pc, "photos")), () => "They did not come back: " + Shown(window));
         }),
         ("A disk that the account cannot open or change is never simply connected", () =>
         {

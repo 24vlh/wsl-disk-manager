@@ -187,13 +187,11 @@ public sealed partial class Engine
 
     private async Task<bool> Attach(Run run, ILinux linux, DiskFile file)
     {
-        var now = (await linux.Look([file.Image!.Value])).Disks.FirstOrDefault(disk => disk.Image == file.Image);
-        if (now?.IsAttached == true)
-        {
-            Refusal.Unless(Usable(file.Path).InUse == true, Codes.Twin, facts: ("path", file.Path));  // WSL holds a copy with the same ID.
-            return false;
-        }
-        Refusal.Unless(Usable(file.Path).InUse != true, Codes.OpenInWindows, facts: ("path", file.Path));
+        var now = await Shown(linux, file.Image!.Value);
+        bool isUsed = Usable(file.Path).InUse == true;
+        if (now?.IsAttached == true && isUsed) return false;
+        Refusal.Unless(!isUsed, Codes.OpenInWindows, facts: ("path", file.Path));
+        if (now is not null) await Replace(run, linux, file);
         run.Tell("attach");
         try { await wsl.Attach(file.Path); }
         catch (Refusal refusal) when (refusal.Code == Codes.Access)
@@ -206,10 +204,52 @@ public sealed partial class Engine
         return true;
     }
 
+    /// <summary>
+    /// Linux shows a disk with this ID, and nobody uses this file. When something can be read there, it belongs to another file with the same ID, and nothing of that one is touched.
+    /// When its drive went away and came back, WSL and Linux keep the old connection until somebody ends it. Only what Linux can read tells the two apart. Without a clear answer nothing is changed.
+    /// </summary>
+    private async Task Replace(Run run, ILinux linux, DiskFile file)
+    {
+        var image = file.Image!.Value;
+        string state = await linux.Reach(image);
+        if (state == "detached") return;
+        Refusal.Unless(state != "attached", Codes.Twin, facts: ("path", file.Path));
+        Refusal.Unless(state == LinuxDisk.CutOff, Codes.CutOff, facts: ("path", file.Path));
+        run.Tell("disconnect");
+        var answer = await linux.Disconnect(image, file.Capacity);
+        Hear(run, answer);
+        if (answer.State == "shared") await LeaveOthers(run, await wsl.Distributions(run.Cancel), linux, image, file.Capacity);
+        await Unhook(run, linux, file.Path, image);
+    }
+
+    /// <summary>Ends a connection behind which nothing is left, and proves that Linux does not show it any more. No folder shows it now.</summary>
+    private async Task Unhook(Run run, ILinux linux, string path, Guid image)
+    {
+        run.Tell("detach");
+        await linux.Ready(image);
+        Refusal? said = null;
+        // WSL knows its disks by their path. When another file was cut off, it has nothing at this one and changes nothing.
+        try { await wsl.Detach(path); }
+        catch (Refusal kept) { said = kept; }
+        for (int left = said is null ? 40 : 8; await Shown(linux, image) is not null; left--)
+        {
+            if (left == 0) throw new Refusal(Codes.CutOff, said?.Detail, ("path", path));
+            await Task.Delay(Pause);
+        }
+    }
+
+    private static async Task<LinuxDisk?> Shown(ILinux linux, Guid image) => (await linux.Look([image])).Disks.FirstOrDefault(disk => disk.Image == image && disk.State != "detached");
+
     /// <summary>Gives the file back to Windows and proves it.</summary>
     private async Task Detach(Run run, ILinux? linux, string path, Guid image)
     {
-        if (files.Read(path) is { Fault: null, InUse: false }) return;
+        if (files.Read(path) is { Fault: null, InUse: false })
+        {
+            // The file is free also when its drive was away. What Linux still shows of it leaves now, while the file has the path that WSL knows. Otherwise the next connection decides.
+            try { if (linux is not null && await Shown(linux, image) is { Folder: null } && await linux.Reach(image) == LinuxDisk.CutOff) await Unhook(run, linux, path, image); }
+            catch (Refusal) { }
+            return;
+        }
         run.Tell("detach");
         if (linux is not null) await linux.Ready(image);
         Refusal? said = null;

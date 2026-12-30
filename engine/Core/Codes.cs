@@ -11,7 +11,9 @@ public static class Codes
         /// <summary>A file or folder on the disk that somebody chose and that is not there any more.</summary>
         Gone = "gone";
     // Where it stands
-    public const string Twin = "twin", Elsewhere = "elsewhere", Held = "held", Shared = "shared", Busy = "busy", OpenInWindows = "open-in-windows", Working = "working", Unfinished = "unfinished";
+    public const string Twin = "twin", Elsewhere = "elsewhere", Held = "held", Shared = "shared", Busy = "busy", OpenInWindows = "open-in-windows", Working = "working", Unfinished = "unfinished",
+        /// <summary>Linux still shows the disk, although nothing uses its file.</summary>
+        CutOff = "cut-off";
     // Linux and WSL
     public const string NoLinux = "no-linux", NoChoice = "no-choice", Settings = "wsl-settings", Start = "start", Python = "python", Tools = "tools", Stopped = "stopped", NotStopped = "not-stopped", Timeout = "timeout", Attach = "attach", Detach = "detach",
         /// <summary>What the app needs in Linux could not be installed there.</summary>

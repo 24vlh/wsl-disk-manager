@@ -182,6 +182,7 @@ internal sealed class CutLinux(ILinux real, Action<string> act) : ILinux
     public ValueTask DisposeAsync() => real.DisposeAsync();
     public Task<string[]> MissingTools(bool again) => real.MissingTools(again);
     public Task<LinuxState> Look(IReadOnlyCollection<Guid> images) => real.Look(images);
+    public Task<string> Reach(Guid image) => real.Reach(image);
     public Task Wait(Guid image) => real.Wait(image);
     public Task Ready(Guid image) => real.Ready(image);
     public Task<FolderName[]> Names(IReadOnlyCollection<string> folders) => real.Names(folders);

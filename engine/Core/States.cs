@@ -19,6 +19,8 @@ public enum State
     Off,
     /// <summary>WSL has the file, but no folder shows it.</summary>
     Held,
+    /// <summary>The drive of the file went away and came back while WSL ran. Linux still shows the disk and can read nothing on it. The next connection replaces the old one.</summary>
+    CutOff,
     OpenInWindows, Twin, Unfinished, Working, FileMissing, DriveMissing, NotAllowed,
     /// <summary>The file is there but not the disk that was saved, or no disk that Linux can use. The code says which.</summary>
     Unusable,
@@ -78,10 +80,12 @@ public static class States
         if (!isHeld && (file.Image != saved.Image || file.FileId != saved.FileId || file.Capacity < saved.Capacity)) return (State.Unusable, Codes.Changed);
         if (file.Volume is { } volume && volume.Type != "ext4") return (State.Unusable, Codes.NotExt4);
         if (file.Volume?.Uuid is { } uuid && saved.Uuid is { } known && uuid != known) return (State.Unusable, Codes.Changed);
+        if (seen is { State: LinuxDisk.CutOff }) return (State.CutOff, Codes.CutOff);
+        if (seen is { State: LinuxDisk.Unclear }) return (State.Unknown, Codes.CutOff);
         if (seen is { State: "unknown" }) return (State.Unknown, Codes.Twin);
         if (seen is { IsAttached: true })
         {
-            // Linux shows this disk ID, but Windows says that nobody uses this file. So Linux has a copy of it.
+            // Linux shows this disk ID and reads from it, but Windows says that nobody uses this file. So Linux has a copy of it.
             if (file.InUse == false) return (State.Twin, Codes.Twin);
             // Another Linux sees the disk too, and it is in no folder there. While its own one is off or says nothing, that is no fault of the disk.
             if (!seen.IsConnected && !asked && saved.Connected && home is not null) return home.Running == false ? (State.Asleep, "") : (State.Unknown, Codes.Timeout);
@@ -115,16 +119,23 @@ public sealed partial class Engine
         var answers = await Task.WhenAll(all.Where(item => item is { Version: 2, Running: true }).Select(item => Ask(item, images, cancel)));
         var seen = answers.Where(answer => answer.State is not null).SelectMany(answer => answer.State!.Disks.Select(disk => (answer.View.Distribution, Disk: disk))).ToArray();
         var looked = await Task.WhenAll(saved.Select(disk => Task.Run(() => (Disk: disk, File: files.Read(disk.Path), Room: files.Room(Rules.Folder(disk.Path))), cancel)));
+        // Linux shows a disk whose file nobody uses. Only Linux can say what is behind it.
+        var doubt = looked.Where(row => row.File.InUse == false && seen.Any(item => item.Disk.Image == row.Disk.Image && item.Disk.State != "detached")).Select(row => row.Disk.Image).Distinct().ToArray();
+        if (doubt.Length > 0)
+        {
+            var reached = await Reach(seen.First(item => item.Disk.Image == doubt[0]).Distribution, doubt, cancel);
+            seen = [.. seen.Select(item => reached.TryGetValue(item.Disk.Image, out var state) && state != "attached" && item.Disk.State != "detached" ? (item.Distribution, item.Disk with { State = state }) : item)];
+        }
         // Work may begin or end while Linux answers. It stopped halfway only when nobody holds the disk and its record is there before that moment and after it.
         var held = saved.Where(disk => data.IsHeld(disk.Path)).Select(disk => disk.Path).ToHashSet(Rules.Paths);
         works = [.. data.Works.Where(item => works.Any(before => before.Id == item.Id))];
         var views = looked.Select(row =>
         {
             // All distributions share the attached disks. The one that mounts it, or keeps its rule, tells the most.
-            var (from, linux) = seen.Where(item => item.Disk.Image == row.Disk.Image).OrderByDescending(item => item.Disk.IsConnected).ThenByDescending(item => item.Disk.Rule is not null)
+            var (from, linux) = seen.Where(item => item.Disk.Image == row.Disk.Image).OrderByDescending(item => item.Disk.Folder is not null).ThenByDescending(item => item.Disk.Rule is not null)
                 .ThenByDescending(item => item.Distribution.Id == row.Disk.DistributionId).FirstOrDefault();
             // One that only sees the disk is not its Linux. Otherwise a disk of a Linux that is off would go into another one at the next restart.
-            var home = linux is { IsConnected: true } or { Rule: not null } ? from : all.FirstOrDefault(item => item.Id == row.Disk.DistributionId) ?? from;
+            var home = linux is { Folder: not null } or { Rule: not null } ? from : all.FirstOrDefault(item => item.Id == row.Disk.DistributionId) ?? from;
             bool asked = answers.Any(answer => answer.State is not null && (answer.View.Distribution.Id == home?.Id || home is null));
             var work = works.Where(item => Rules.Paths.Equals(item.Path, row.Disk.Path) || Rules.Paths.Equals(item.To, row.Disk.Path)).OrderBy(item => item.IsDone).FirstOrDefault();
             var (state, code) = States.Of(row.Disk, row.File, linux, home, asked, held.Contains(row.Disk.Path), work is { IsDone: false });
@@ -142,6 +153,26 @@ public sealed partial class Engine
         var others = seen.Where(item => item.Disk.IsAttached && !images.Contains(item.Disk.Image)).OrderByDescending(item => item.Disk.IsConnected).DistinctBy(item => item.Disk.Image).ToArray();
         return new(views, [.. all.Select(item => answers.FirstOrDefault(answer => answer.View.Distribution.Id == item.Id).View ?? new(item, false))], others) { Wsl = wsl.State, Pause = pause, Started = answers.Select(answer => answer.State?.Started).FirstOrDefault(began => began is not null) };
     });
+
+    /// <summary>What Linux still reaches behind these disks. All distributions share them, so one that answers is enough.</summary>
+    private async Task<Dictionary<Guid, string>> Reach(Distribution item, Guid[] images, CancellationToken cancel)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        limit.CancelAfter(Patience);
+        try
+        {
+            return await Task.Run(async () =>
+            {
+                await using var linux = await wsl.Open(item, _ => { }, limit.Token);
+                var reached = new Dictionary<Guid, string>();
+                foreach (var image in images) reached[image] = await linux.Reach(image);
+                return reached;
+            }, limit.Token).WaitAsync(limit.Token);
+        }
+        catch (OperationCanceledException) when (!cancel.IsCancellationRequested) { }
+        catch (Refusal) { }
+        return images.ToDictionary(image => image, _ => LinuxDisk.Unclear);
+    }
 
     private async Task<(DistributionView View, LinuxState? State, (Guid Image, Holder[] Programs)[] Holders)> Ask(Distribution item, Guid[] images, CancellationToken cancel)
     {

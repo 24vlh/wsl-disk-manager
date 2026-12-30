@@ -22,8 +22,8 @@ internal sealed class ConnectPanel : SidePanel
         }
         Body = new Stack(new Notice { Outcome = Outcome.Warning, Title = Lang.Say("connect.failed"), Message = problem.Message, Details = problem.Result.Detail },
             new Command(Lang.Say("menu.how"), () => window.How([row.Path]), "adjustments").Button(Look.Link));
-        // A restart helps a Linux that does not answer, and a WSL that still counts the file as connected.
-        bool isSilent = problem.Result.Code is Codes.Start or Codes.Timeout or Codes.Attach or Codes.Held or "timeout";
+        // A restart helps a Linux that does not answer, a WSL that still counts the file as connected, and a disk that Linux still shows from before.
+        bool isSilent = problem.Result.Code is Codes.Start or Codes.Timeout or Codes.Attach or Codes.Held or Codes.CutOff or "timeout";
         Task Again() => window.Connect(row, place);
         // After "Not now" the button says what the next try needs.
         var again = InstallPanel.Command(window, problem.Result, Again) ?? new Command(Lang.Say("connect.again"), Again);

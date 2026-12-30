@@ -305,6 +305,8 @@ internal sealed class LinuxHelper : ILinux
         return all ? names : [.. names.Intersect(Required)];
     }
     public async Task<LinuxState> Look(IReadOnlyCollection<Guid> images) => await Ask<LinuxState>(new { @do = "look", images }, 60);
+    public async Task<string> Reach(Guid image) => (await Ask<Reached>(new { @do = "reach", image }, 30)).State;
+    private sealed record Reached(string State);
     public Task Wait(Guid image) => Ask<Nothing>(new { @do = "wait", image }, 30);
     public Task Ready(Guid image) => Ask<Nothing>(new { @do = "ready", image }, 60);
     public Task<Answer> Flush(Guid image, Action<Progress> progress, CancellationToken cancel) => Ask<Answer>(new { @do = "flush", image }, 0, progress, cancel);

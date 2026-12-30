@@ -668,7 +668,7 @@ internal static partial class Tests
                     {
                         (new Sample().WithRareStates(), "projects", "", "", "Disconnect it first."), (new Sample().WithRareStates(), "music", "Connect it first.", "", "Disconnect it first."),
                         (new Sample().WithRareStates(), "photos", "Connect it first.", "", ""), (new Sample().WithRareStates(), "videos", "Connect it first.", "", "Disconnect it first."),
-                        (new Sample().WithRareStates(), "notes", "Connect it first.", "", ""),
+                        (new Sample().WithRareStates(), "notes", "Connect it first.", "", ""), (new Sample().CutOff(), "photos", "Connect it first.", "", ""), (new Sample().CutOff(), "archive", "Connect it first.", "", ""),
                         (new Sample().Halfway(Kind.Backup), "projects", "Connect it first.", "Finish or undo the stopped work first.", "Finish or undo the stopped work first.")
                     })
                     {

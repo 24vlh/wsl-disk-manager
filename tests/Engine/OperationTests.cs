@@ -143,6 +143,104 @@ internal sealed class OperationTests
         Same(0, world.Engine.Unfinished.Length);
     }
 
+    /// <summary>Linux keeps a disk whose drive went away, although nothing of it can be read any more. The next connection needs no restart of WSL.</summary>
+    public async Task A_disk_connects_again_after_its_drive_was_away()
+    {
+        foreach (var (folder, auto) in new[] { ("/data", false), ("/data", true), ("/elsewhere", true) })
+        {
+            using var world = new World(auto);
+            world.Pc.Replug('C');
+            Ok(await world.Engine.Connect(Main, world.Ubuntu.Info.Id, folder));
+            Same((Main, folder, 0), (string.Join(' ', world.Pc.Attached), string.Join(' ', world.Ubuntu.Mounts.Values), world.Pc.CutOff.Count));
+            Same(auto, world.Ubuntu.Auto.ContainsKey(world.Pc.Files[Main].Image));
+            world.Clean();
+        }
+    }
+
+    public async Task A_disk_whose_drive_was_away_connects_again_after_a_stop_at_any_moment()
+    {
+        int points = await AtEachPoint(
+            () => { var world = new World(true); world.Pc.Replug('C'); return world; },
+            world => world.Engine.Connect(Main, world.Ubuntu.Info.Id, "/data"),
+            async world =>
+            {
+                foreach (var open in world.Engine.Unfinished) Ok(await world.Engine.Continue(open.Id));
+                Ok(await world.Engine.Connect(Main, world.Ubuntu.Info.Id, "/data"));
+                Same((Main, "/data", 0), (string.Join(' ', world.Pc.Attached), string.Join(' ', world.Ubuntu.Mounts.Values), world.Pc.CutOff.Count));
+                world.Clean();
+            });
+        True(points > 8, $"Only {points} points.");
+    }
+
+    /// <summary>Whatever does not agree stops before anything is changed, and no answer speaks of a copy that nobody has seen.</summary>
+    public async Task A_disk_whose_drive_was_away_is_left_alone_without_a_clear_answer()
+    {
+        using var world = new World();
+        world.Pc.Replug('C');
+        async Task Stays(string code)
+        {
+            Refused(code, await world.Engine.Connect(Main, world.Ubuntu.Info.Id, "/data"));
+            Same(("/data", 1, 0, 0), (world.Ubuntu.Mounts.Values.Single(), world.Pc.CutOff.Count, world.Pc.Attached.Count, world.Engine.Unfinished.Length));
+        }
+        world.Ubuntu.Reaches = () => LinuxDisk.Unclear;
+        await Stays(Codes.CutOff);
+        world.Ubuntu.Reaches = () => throw new Refusal("timeout");
+        await Stays("timeout");
+        world.Ubuntu.Reaches = null;
+        world.Ubuntu.Busy = "/data is in use by nano (77).";
+        await Stays(Codes.Busy);
+        world.Ubuntu.Busy = null;
+        Ok(await world.Engine.Connect(Main, world.Ubuntu.Info.Id, "/data"));
+        world.Clean();
+    }
+
+    /// <summary>WSL lets go only of the file that it had. When that was another one with the same ID, a restart of WSL is the way out.</summary>
+    public async Task What_WSL_does_not_let_go_of_leaves_with_its_restart()
+    {
+        foreach (bool isCopy in new[] { true, false })
+        {
+            using var world = new World();
+            string path = isCopy ? On('D', @"Store\twin.vhdx") : Main;
+            if (isCopy)
+            {
+                world.Pc.Files[path] = world.Pc.Files[Main].Copy(world.Pc.NewId());
+                world.Data.Forget(Main);
+            }
+            else world.Pc.Stuck.Add(path);
+            world.Pc.Replug('C');
+            Refused(Codes.CutOff, await world.Engine.Connect(path, world.Ubuntu.Info.Id, "/data"));
+            Same((0, 1), (world.Pc.Attached.Count, world.Pc.CutOff.Count));
+            await world.Engine.Restart();
+            Ok(await world.Engine.Connect(path, world.Ubuntu.Info.Id, "/data"));
+            Same(path, world.Pc.Attached.Single());
+            world.Clean();
+        }
+    }
+
+    public async Task A_disk_whose_drive_was_away_leaves_every_Linux()
+    {
+        using var world = new World();
+        var image = world.Pc.Files[Main].Image;
+        world.Debian.Running = true;
+        world.Debian.Mounts[image] = "/data";
+        world.Ubuntu.Others.Add("/data in Debian");
+        world.Pc.Replug('C');
+        Ok(await world.Engine.Connect(Main, world.Ubuntu.Info.Id, "/data"));
+        Same((0, "/data", 0), (world.Debian.Mounts.Count, world.Ubuntu.Mounts.Values.Single(), world.Pc.CutOff.Count));
+    }
+
+    /// <summary>A restart brings back also what the list did not know as connected.</summary>
+    public async Task A_restart_brings_back_a_disk_whose_drive_was_away()
+    {
+        using var world = new World();
+        world.Data.Save(world.Data.Disk(Main)! with { Connected = false });
+        world.Pc.Replug('C');
+        var back = await world.Engine.Restart();
+        Same((true, 1), (back.Ok, back.Disks.Length));
+        Same("/data", world.Ubuntu.Mounts.Values.Single());
+        world.Clean();
+    }
+
     public async Task Connect_refuses_another_file_at_the_same_place()
     {
         using var world = new World();

@@ -178,6 +178,11 @@ public interface ILinux : IAsyncDisposable
     /// <param name="all">Also those that only some operations need.</param>
     Task<string[]> MissingTools(bool all = false);
     Task<LinuxState> Look(IReadOnlyCollection<Guid> images);
+    /// <summary>
+    /// Whether anything is behind a disk that Linux shows. It reads from the disk itself and not from memory. The answer is a state: attached when something can be read, cut-off when nothing can be read any more
+    /// because the drive of its file went away, detached when Linux does not show it now, and unclear when Linux cannot tell. It changes nothing.
+    /// </summary>
+    Task<string> Reach(Guid image);
     /// <summary>Waits until Linux shows the disk that WSL attached.</summary>
     Task Wait(Guid image);
     /// <summary>Refuses with busy while a program or a mount uses the disk.</summary>

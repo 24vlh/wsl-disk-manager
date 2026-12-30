@@ -6,8 +6,10 @@ stops the work at the next safe point.
 """
 import base64
 import hashlib
+import mmap
 import select
 import signal
+import threading
 
 
 class Cancelled(Exception):
@@ -1629,6 +1631,47 @@ def ready(image):
     return {}
 
 
+GONE = errno.EIO, errno.ENXIO, errno.ENODEV, errno.ENOMEDIUM
+
+
+def answers(device, size):
+    """What the disk gives back at places far apart where ext4 keeps its headers: data, zeros or the number of an error. It is read past the memory of Linux."""
+    page, found = mmap.mmap(-1, 4096), []
+    for place in (0, *(group << 27 for group in (1, 3, 5, 7, 9)), size // 2 // 4096 * 4096, size - 4096):
+        if not 0 <= place <= size - 4096:
+            continue
+        try:
+            handle = os.open(device, os.O_RDONLY | os.O_DIRECT | os.O_CLOEXEC)
+            try:
+                found.append('data' if os.preadv(handle, [page], place) and any(page[:]) else 'zeros')
+            finally:
+                os.close(handle)
+        except OSError as error:
+            found.append(error.errno)
+        if found[-1] == 'data':
+            break  # Something is there, and nothing else can change that.
+    return found
+
+
+def reach(image, seconds=6):
+    """Whether anything is behind a disk that Linux shows. After the drive of its file went away, Linux keeps the disk until WSL lets go of it.
+
+    Zeros prove nothing, because a part that was never written has no place in the file. Reading can also hang, so it gets its own thread and a limit."""
+    seen = [found for found in devices() if found[3] == identifier(image)]
+    if not seen:
+        return dict(state='detached')
+    told = {}
+    for name, _, _, _, size in seen:
+        threading.Thread(target=lambda name=name, size=size: told.update({name: answers('/dev/' + name, size)}), daemon=True).start()
+    limit = time.monotonic() + seconds
+    while len(told) < len(seen) and not any('data' in found for found in told.values()) and time.monotonic() < limit:
+        time.sleep(0.01)
+    if any('data' in found for found in told.values()):
+        return dict(state='attached')
+    gone = len(seen) == 1 and told and all(found[0] in GONE and all(end in GONE or end == 'zeros' for end in found) for found in told.values())
+    return dict(state='cut-off' if gone else 'unclear')
+
+
 def kept_by(image):
     """What keeps the disk from leaving now."""
     disk = attached(identifier(image))
@@ -1706,7 +1749,7 @@ def missing():
                              'fstrim', 'tune2fs'))
 
 
-REQUESTS = dict(look=look, missing=missing, disk=disk, wait=lambda image: wait_for(identifier(image)) or {}, ready=ready, guard=guard, holders=kept_by, end=end, podman=end_podman, flush=write_out,
+REQUESTS = dict(look=look, missing=missing, disk=disk, reach=reach, wait=lambda image: wait_for(identifier(image)) or {}, ready=ready, guard=guard, holders=kept_by, end=end, podman=end_podman, flush=write_out,
                 maintain=maintain, renew=renew, transfer=transfer, drop=drop, close=close, parts=parts, empty=empty, list=listing, count=count, take=take, clashes=clashes,
                 since=since, trial=trial, refresh=refresh, meets=meets, receive=receive)
 

@@ -12,6 +12,7 @@ The first release candidate. It is not released yet.
 - Back up one disk or several at the same moment, compare a backup with its disk, look inside, take single files out, put it back or make a second disk from it.
 - Prepare all disks for a new WSL and bring them back afterwards.
 - A disk returns after a restart of WSL or of the PC only when you turn that on.
+- When a drive was unplugged and is back, its disks connect again, also when WSL never stopped.
 - When a job is stopped, or the PC turns off in the middle, the row says what is unfinished and offers to go on or to undo it.
 - When your Linux lacks Python 3 or the tools for disks, the app offers to install them and goes on with your work.
 - One folder without an installation: the program, `App` with everything it needs and `Data` with what it writes. You can move it, also to another drive.

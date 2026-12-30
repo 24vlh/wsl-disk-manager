@@ -111,7 +111,7 @@ internal sealed partial class Sample : IDiskWork
         if (disk.Is is { } state)
         {
             string? access = state switch { State.ReadOnly => "read", State.Closed => "none", State.Unsure => "unknown", _ => null };
-            return new(saved, file with { Fault = state is State.NotAllowed or State.Unusable or State.Unknown && disk.Code != Codes.Changed ? disk.Code : null,
+            return new(saved, file with { Fault = state is State.NotAllowed or State.Unusable or State.Unknown && disk.Code is not (Codes.Changed or Codes.CutOff) ? disk.Code : null,
                 InUse = state switch { State.NotAllowed or State.Unknown => null, State.Held or State.OpenInWindows => true, _ => access is not null } }, state, disk.Code, Linux: access is null ? null : seen with { Access = access }, Distribution: linux, Room: room);
         }
         if (disk.Connected && linux?.Running != true) return new(saved, file, State.Asleep, Distribution: linux, Room: room);
@@ -261,6 +261,14 @@ internal sealed partial class Sample : IDiskWork
     public Sample Paused() { pause = new(Began.AddHours(1), SilentLinux.Length > 0 ? SilentLinux : null); return this; }
     /// <summary>It should have come back after the restart, and did not.</summary>
     public Sample Late() { disks[2] = disks[2] with { Returns = true, NotBack = $"WSL could not attach {disks[2].Path}. The file is being used by another process." }; return this; }
+    /// <summary>The drive with two disks went away and came back while WSL ran. Of the second one Linux does not say whether it still reaches it.</summary>
+    public Sample CutOff()
+    {
+        for (int at = 1; at < 3; at++) disks[at] = disks[at] with { Connected = false, Returns = true, Is = at == 1 ? State.CutOff : State.Unknown, Code = Codes.CutOff };
+        return this;
+    }
+    /// <summary>Nothing is left of the connection from before its drive was away.</summary>
+    private static Disk Whole(Disk disk) => disk.Code == Codes.CutOff ? disk with { Is = null, Code = "" } : disk;
     /// <summary>How many tries WSL still keeps the file of the next disk that is disconnected.</summary>
     public int HoldsFor { get; set; }
     public Sample Stuck(int tries = int.MaxValue) { holders.Clear(); HoldsFor = tries; disks[0] = disks[0] with { Half = Kind.Disconnect, IsStuck = true, Connected = false }; return this; }
@@ -460,6 +468,7 @@ internal sealed partial class Sample : IDiskWork
         HoldsFor = 0;
         var freed = (await Look()).Overview.Disks.Where(Rows.IsStuck).Select(view => view.Disk).ToArray();
         foreach (var disk in freed) Set(disk.Path, Freed);
+        foreach (string path in disks.Where(disk => disk.Code == Codes.CutOff).Select(disk => disk.Path).ToArray()) Set(path, disk => Whole(disk) with { Connected = true });
         var saved = (await Look()).Overview.Disks.Where(view => view.Disk.Connected).Select(view => view.Disk).ToArray();
         if (Away is { } name) Set(disks.First(disk => disk.Name == name).Path, disk => disk with { Connected = false, Is = State.OpenInWindows });
         return new(new(End.Done), [.. saved.Select(disk => (disk, new Result(disk.Title == Away ? End.Refused : End.Done, disk.Title == Away ? Codes.OpenInWindows : "")))], [.. saved.Where(disk => disk.Title == Silent)]) { Freed = [.. freed.Select(disk => (disk, new Result(End.Done)))] };
@@ -613,6 +622,7 @@ internal sealed partial class Sample : IDiskWork
         await Task.Delay(Pace, cancel);
         var disk = One(path);
         if (disk.Missing) return new(End.Refused, Codes.DriveMissing);
+        if (disk is { Is: State.Unknown, Code: Codes.CutOff }) return new(End.Refused, Codes.CutOff);
         if (place is null && !disk.Home.IsMade) return new(End.Refused, Codes.NoChoice);
         var (linux, folder) = place is null ? (disk.Home.Distribution!.Value, disk.Home.Folder!) : (place.Linux, place.Folder);
         if (systems.All(system => system.Id != linux)) return new(End.Refused, Codes.NoLinux);
@@ -622,7 +632,7 @@ internal sealed partial class Sample : IDiskWork
         int at = systems.FindIndex(system => system.Id == linux);
         systems[at] = systems[at] with { Running = true };
         bool isOnce = place?.IsOnce == true;
-        Set(path, one => one with { Connected = true, NotBack = null, IsForeign = false, Linux = linux, Folder = folder, IsOnce = isOnce, Choice = isOnce ? one.Home : null, Returns = isOnce ? one.Returns : place?.Returns ?? one.Returns, Last = Began.AddHours(1) });
+        Set(path, one => Whole(one) with { Connected = true, NotBack = null, IsForeign = false, Linux = linux, Folder = folder, IsOnce = isOnce, Choice = isOnce ? one.Home : null, Returns = isOnce ? one.Returns : place?.Returns ?? one.Returns, Last = Began.AddHours(1) });
         return new(End.Done) { Folder = folder, Distribution = linux };
     }
 

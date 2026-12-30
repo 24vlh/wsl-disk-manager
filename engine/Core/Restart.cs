@@ -34,9 +34,9 @@ public sealed partial class Engine
                     leaving.Add((view.Disk, open.Id));
                     continue;
                 }
-                if (!view.Disk.Connected && view.Linux?.IsConnected != true) continue;
+                if (!view.Disk.Connected && view.Linux?.Folder is null) continue;
                 if ((view.Linux?.Folder ?? view.Disk.Mount) is { } folder && (view.Distribution?.Id ?? view.Disk.DistributionId) is { } home)
-                    before.Add((view.Disk, home, folder, view.IsOnce || view.IsForeign));
+                    before.Add((view.Disk, home, folder, view.IsOnce || view.Linux is { Folder: not null, Rule: null }));
             }
             Tell("write");
             foreach (var home in seen.Distributions.Where(view => view.Distribution is { Version: 2, Running: true }))

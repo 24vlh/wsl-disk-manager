@@ -458,7 +458,7 @@ public sealed class MainWindow : AppShell
 
     internal Row[] Disks => seen is null ? [] : All();
     /// <summary>Why nobody can look into this disk or take files out of it now. A copy that waits for the person is no reason.</summary>
-    internal string? CannotTake(Row row) => CannotCopy(row) ?? (View(row).State is State.Unusable or State.Twin or State.OpenInWindows or State.NotAllowed or State.Unknown ? row.Linux : null);
+    internal string? CannotTake(Row row) => CannotCopy(row) ?? (View(row).State is State.Unusable or State.Twin or State.CutOff or State.OpenInWindows or State.NotAllowed or State.Unknown ? row.Linux : null);
     /// <summary>Why nothing can be done with the whole disk now.</summary>
     internal string? CannotCopy(Row row) => Jobs.IsHeld(row.Path) ? Lang.Say("menu.working") : Rows.Blocked(View(row));
     /// <summary>Why no backup can be put back over this disk now. A file that is gone is the best reason to do it.</summary>

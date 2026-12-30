@@ -184,12 +184,13 @@ public static class Rows
                     Tone = Tone.Caution, Linux = Lang.Say("row.waits"), LinuxDetail = view.LinuxName is { } gone ? Lang.Say("row.gone", gone) : Lang.Say("row.goneToo"),
                     IsAway = true, Next = Do.Choose, Away = Lang.Say("away.yes"), AwayDetail = Lang.Say("away.nothing")
                 };
-            case State.Off:
+            case State.Off or State.CutOff:
+                bool isCut = view.State == State.CutOff;
                 // Two disks can be on one drive. Then the file is free, but the drive is not.
                 var other = view.Room is { IsRemovable: true } ? seen.Overview.Disks.FirstOrDefault(one => one != view && one.Disk.Path[..2].Equals(path[..2], StringComparison.OrdinalIgnoreCase) && one.File.InUse == true) : null;
                 return row with
                 {
-                    Tone = view.NotBack is null ? row.Tone : Tone.Caution, Linux = Lang.Say("row.off"), LinuxDetail = view.NotBack is not null ? Lang.Say("row.notBack") : Saved(view) is { } saved ? Lang.Say("row.saved", saved) : Lang.Say("row.noPlace"), IsAway = true, Next = view.Home.IsMade ? Do.Connect : Do.Place, Away = Lang.Say(other is null ? "away.yes" : "away.file"),
+                    Tone = view.NotBack is null && !isCut ? row.Tone : Tone.Caution, Linux = Lang.Say(isCut ? "row.cutOff" : "row.off"), LinuxDetail = isCut ? Lang.Say("row.cutOffWhy") : view.NotBack is not null ? Lang.Say("row.notBack") : Saved(view) is { } saved ? Lang.Say("row.saved", saved) : Lang.Say("row.noPlace"), IsAway = true, Next = view.Home.IsMade ? Do.Connect : Do.Place, Away = Lang.Say(other is null ? "away.yes" : "away.file"),
                     AwayDetail = other is not null ? Lang.Say("away.drive", path[..2], Title(other.Disk)) : view.Room is { IsRemovable: true } ? Lang.Say("away.eject", path[..2]) : Lang.Say("away.nothing")
                 };
             case State.DriveMissing:
@@ -197,7 +198,7 @@ public static class Rows
             case State.FileMissing:
                 return row with { Tone = Tone.Error, Linux = Lang.Say("row.missing"), LinuxDetail = Lang.Say("row.file"), Next = seen.Backed.ContainsKey(path) ? Do.PutBack : Do.Find };
             default:
-                return row with { Tone = Tone.Caution, Linux = Lang.Say("row.unknown"), LinuxDetail = view.Code switch { Codes.InUse => Lang.Say("row.taken"), Codes.Other => Lang.Say("row.unread"), _ => Lang.Say("row.silent", view.Distribution?.Name ?? "WSL") }, Away = Lang.Say("away.unknown"), Next = Do.None };
+                return row with { Tone = Tone.Caution, Linux = Lang.Say("row.unknown"), LinuxDetail = view.Code switch { Codes.InUse => Lang.Say("row.taken"), Codes.Other => Lang.Say("row.unread"), Codes.CutOff => Lang.Say("row.unclear"), _ => Lang.Say("row.silent", view.Distribution?.Name ?? "WSL") }, Away = Lang.Say("away.unknown"), Next = view.Code == Codes.CutOff ? Do.Connect : Do.None };
         }
     }
 
@@ -238,6 +239,7 @@ public static class Rows
         if (disks.FirstOrDefault(view => view.State == State.LinuxGone) is { } alone)
             return (Verdict.NeedsYou, alone.LinuxName is { } was ? Lang.Say("answer.noLinux", Title(alone.Disk), was) : Lang.Say("answer.noLinuxName", Title(alone.Disk)), Do.Choose, alone.Disk.Path);
         if (disks.FirstOrDefault(view => view.NotBack is not null) is { } late) return (Verdict.NeedsYou, Lang.Say("answer.notBack", Title(late.Disk)), Do.Connect, late.Disk.Path);
+        if (disks.FirstOrDefault(view => view.State == State.CutOff) is { } cut) return (Verdict.NeedsYou, Lang.Say("answer.cutOff", Title(cut.Disk)), Do.Connect, cut.Disk.Path);
         if (disks.FirstOrDefault(view => view is { State: State.Unfinished, Unfinished: not null }) is { } half)
             return (Verdict.NeedsYou, Lang.Say("answer.half", Half(half.Unfinished!, Title(half.Disk))), Do.GoOn, half.Disk.Path);
         if (disks.FirstOrDefault(view => view is { IsDriveNearlyFull: true, State: State.Connected or State.Asleep }) is { } full)

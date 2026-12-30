@@ -72,6 +72,8 @@ public sealed record LinuxDisk(Guid Image, string State, string? Folder = null, 
     bool Auto = false, string? Problem = null, string? Access = null, long Capacity = 0, long? Total = null, long? Used = null, long? Available = null,
     OpenCopy[]? Partial = null, long Errors = 0)
 {
+    // What Linux says when somebody asks whether it still reaches the disk. Its drive went away, or it cannot tell. A folder may still show the disk.
+    public const string CutOff = "cut-off", Unclear = "unclear";
     public bool IsConnected => State == "connected";
     /// <summary>The file on Windows, as Linux noted it to bring the disk back. The file may have moved since then.</summary>
     public string? Path { get; init; }

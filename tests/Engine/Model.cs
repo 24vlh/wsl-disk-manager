@@ -75,6 +75,8 @@ internal sealed class Pc : IDiskFiles, IWsl
         public string[]? Podman;
         /// <summary>The program does not listen when it is asked to end.</summary>
         public bool Stubborn;
+        /// <summary>What it says instead when somebody asks whether anything is behind a disk that it shows.</summary>
+        public Func<string>? Reaches;
         public bool RefusesHalfway;
         public Queue<string[]> LostWrites = [];
         public string[] MissingTools = [], SeldomMissing = [];
@@ -91,6 +93,8 @@ internal sealed class Pc : IDiskFiles, IWsl
 
     public readonly Dictionary<string, Disk> Files = new(WslDisks.Rules.Paths);
     public readonly HashSet<string> Attached = new(WslDisks.Rules.Paths), OpenInWindows = new(WslDisks.Rules.Paths), Taken = new(WslDisks.Rules.Paths), Stuck = new(WslDisks.Rules.Paths), KeepsItsRight = new(WslDisks.Rules.Paths), StillCounted = new(WslDisks.Rules.Paths);
+    /// <summary>What WSL had when a drive went away, by its path. As a real WSL does, it keeps the old connection until it gives this path back or stops. Linux shows the disk ID all that time and can read nothing on it, while Windows calls the file free as soon as the drive is back.</summary>
+    public readonly Dictionary<string, Disk> CutOff = new(WslDisks.Rules.Paths);
     public readonly List<Linux> Systems = [];
     public readonly List<string> Did = [];
     public readonly Dictionary<char, long> Free = new() { ['C'] = 900L << 30, ['D'] = 900L << 30 };
@@ -107,6 +111,23 @@ internal sealed class Pc : IDiskFiles, IWsl
     private readonly SemaphoreSlim gate = new(1);
 
     public string NewId() => $"{1:X16}:{++ids:X32}";
+
+    /// <summary>Somebody pulls the cable and puts it in again. WSL goes on all that time, because a program runs in Linux.</summary>
+    public void Replug(char drive)
+    {
+        Unplug(drive, out long free);
+        Free[drive] = free;
+    }
+
+    public void Unplug(char drive, out long free)
+    {
+        Free.Remove(drive, out free);
+        foreach (var path in Attached.Where(path => char.ToUpperInvariant(path[0]) == drive).ToArray())
+        {
+            Attached.Remove(path);
+            CutOff[path] = Files[path];
+        }
+    }
 
     /// <summary>One moment at which everything can stop.</summary>
     public void Tick(string what)
@@ -142,6 +163,7 @@ internal sealed class Pc : IDiskFiles, IWsl
     public void StopWsl()
     {
         Attached.Clear();
+        CutOff.Clear();
         StillCounted.Clear();
         foreach (var system in Systems)
         {
@@ -154,6 +176,8 @@ internal sealed class Pc : IDiskFiles, IWsl
     /// <summary>Nobody used WSL for a while, so it ended by itself. It attaches its disks again at the next start, and Linux mounts those that have a line in /etc/fstab. What something else mounted by hand is gone.</summary>
     public void Idle()
     {
+        foreach (var (path, disk) in CutOff) if (Free.ContainsKey(char.ToUpperInvariant(path[0])) && Files.GetValueOrDefault(path) == disk) Attached.Add(path);
+        CutOff.Clear();
         foreach (var system in Systems)
         {
             system.Running = false;
@@ -165,10 +189,10 @@ internal sealed class Pc : IDiskFiles, IWsl
     {
         if (system.Running) return;
         system.Running = true;
-        foreach (var (image, folder) in system.Rules) if (Seen(image) is not null && !system.Paused.Contains(image)) system.Mounts[image] = folder;
+        foreach (var (image, folder) in system.Rules) if (Seen(image) is not null && !IsCutOff(image) && !system.Paused.Contains(image)) system.Mounts[image] = folder;
         foreach (var (image, path) in system.Auto)
         {
-            if (system.Paused.Contains(image) || !Free.ContainsKey(char.ToUpperInvariant(path[0])) || !Files.TryGetValue(path, out var disk) || disk.Image != image) continue;
+            if (system.Paused.Contains(image) || CutOff.ContainsKey(path) || !Free.ContainsKey(char.ToUpperInvariant(path[0])) || !Files.TryGetValue(path, out var disk) || disk.Image != image) continue;
             Attached.Add(path);
             system.Mounts[image] = system.Rules[image] = system.AutoFolders[image];
         }
@@ -487,7 +511,8 @@ internal sealed class Pc : IDiskFiles, IWsl
         if (!Files.TryGetValue(path, out var disk)) throw new Refusal(Codes.FileMissing);
         if (StillCounted.Contains(path)) throw new Refusal(Codes.Held);
         if (disk.Denied) throw new Refusal(Codes.Access);
-        if (Attached.Any(other => Files[other].Image == disk.Image)) throw new Refusal(Codes.Attach, "Two disks with one ID.");
+        if (CutOff.ContainsKey(path)) throw new Refusal(Codes.Held);
+        if (Seen(disk.Image) is not null) throw new Refusal(Codes.Attach, "Two disks with one ID.");
         Attached.Add(path);
         disk.Modified = disk.Modified.AddSeconds(1);
         Tick("attach " + path);
@@ -498,8 +523,9 @@ internal sealed class Pc : IDiskFiles, IWsl
     {
         Tick("");
         if (Files.TryGetValue(path, out var disk) && Systems.Any(system => system.Mounts.ContainsKey(disk.Image))) throw new Refusal(Codes.Busy, "Detached while mounted.");
-        if (Stuck.Contains(path) && Attached.Contains(path)) throw new Refusal(Codes.Held);
-        Attached.Remove(path);
+        if (Stuck.Contains(path) && (Attached.Contains(path) || CutOff.ContainsKey(path))) throw new Refusal(Codes.Held);
+        // It answers for the path that it was given. Another file with the same ID stays as it is.
+        if (!(Attached.Remove(path) | CutOff.Remove(path))) throw new Refusal(Codes.FileMissing);
         Tick("detach " + path);
         if (!KeepsItsRight.Contains(path)) return Task.CompletedTask;
         StillCounted.Add(path);  // As WSL 3.0.5 does when Windows does not let it take its right from the file.
@@ -518,7 +544,9 @@ internal sealed class Pc : IDiskFiles, IWsl
         public void Dispose() => gate.Dispose2();
     }
 
-    public Disk? Seen(Guid image) => Attached.Select(path => Files.GetValueOrDefault(path)).FirstOrDefault(disk => disk?.Image == image);
+    public Disk? Seen(Guid image) => Attached.Select(path => Files.GetValueOrDefault(path)).Concat(CutOff.Values).FirstOrDefault(disk => disk?.Image == image);
+    /// <summary>Linux shows it, and nothing is behind it any more.</summary>
+    public bool IsCutOff(Guid image) => !Attached.Any(path => Files.GetValueOrDefault(path)?.Image == image) && CutOff.Values.Any(disk => disk.Image == image);
 }
 
 internal static class Gates
@@ -543,8 +571,13 @@ internal sealed class Helper(Pc pc, Pc.Linux linux) : ILinux
             Used: (long)(pc.Seen(image)?.Blocks.Length ?? 0) << 30, Available: (pc.Seen(image)?.Capacity ?? 0) - ((long)(pc.Seen(image)?.Blocks.Length ?? 0) << 30)) { Path = linux.Auto.GetValueOrDefault(image), Name = pc.Seen(image) is null ? null : "/dev/sd" + (char)('d' + pc.Attached.Order().ToList().FindIndex(path => pc.Files.GetValueOrDefault(path)?.Image == image)), Files = pc.Seen(image)?.Entries.Count, Empty = pc.Seen(image)?.Entries.Count == 0 })], Began: pc.Began));
     }
 
-    private Pc.Disk Need(Guid image) => pc.Seen(image) ?? throw new Refusal("missing");
-    public Task Wait(Guid image) { if (pc.Stopped) throw new Cut(); Need(image); return Task.CompletedTask; }
+    private Pc.Disk Need(Guid image) => pc.IsCutOff(image) ? throw new Refusal("filesystem") : pc.Seen(image) ?? throw new Refusal("missing");
+    public Task Wait(Guid image) { if (pc.Stopped) throw new Cut(); _ = pc.Seen(image) ?? throw new Refusal("missing"); return Task.CompletedTask; }
+    public Task<string> Reach(Guid image)
+    {
+        if (pc.Stopped) throw new Cut();
+        return Task.FromResult(pc.Seen(image) is null ? "detached" : linux.Reaches is { } says ? says() : pc.IsCutOff(image) ? LinuxDisk.CutOff : "attached");
+    }
     public Task Ready(Guid image) => linux.Mounts.ContainsKey(image) ? throw new Refusal(Codes.Busy) : Task.CompletedTask;
 
     public Task<Answer> Flush(Guid image, Action<Progress> progress, CancellationToken cancel)
