@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0-windows7.0": {
+      "WslDisks.Core": {
+        "type": "Project"
+      },
+      "WslDisks.Windows": {
+        "type": "Project",
+        "dependencies": {
+          "WslDisks.Core": "[1.0.0-rc.1.build.2, )"
+        }
+      }
+    }
+  }
+}

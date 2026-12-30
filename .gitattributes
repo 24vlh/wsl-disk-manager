@@ -1,0 +1,6 @@
+* text=auto eol=lf
+
+*.ico binary
+*.png binary
+# These texts are kept exactly as their owners publish them, some with the line ends of Windows.
+licences/*.txt -text

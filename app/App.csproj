@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>WSL Disk Manager</AssemblyName>
+    <RootNamespace>WslDisks.App</RootNamespace>
+    <ApplicationIcon>App.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <!-- A person gets one folder: this program, App with every other file and .NET, and Data for what the app writes. JSY Desktop builds it. -->
+    <SelfContained>false</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <JsyPortable>true</JsyPortable>
+    <PublishReadyToRun>true</PublishReadyToRun>
+    <TieredPGO>false</TieredPGO>
+    <PublishReferencesDocumentationFiles>false</PublishReferencesDocumentationFiles>
+    <BundledNETCoreAppPackageVersion>10.0.16</BundledNETCoreAppPackageVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../engine/Platform/Platform.csproj"/>
+    <PackageReference Include="JSY.Desktop.Wpf" Version="[$(JsyDesktop)]"/>
+    <FrameworkReference Update="Microsoft.WindowsDesktop.App" RuntimeFrameworkVersion="10.0.16" TargetingPackVersion="10.0.16"/>
+    <Resource Include="App.ico"/>
+    <EmbeddedResource Include="Words/*.json" LogicalName="Words/%(Filename)%(Extension)"/>
+    <EmbeddedResource Include="Help/**/*.md" LogicalName="Help/%(RecursiveDir)%(Filename)%(Extension)"/>
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Tests" />
+  </ItemGroup>
+</Project>

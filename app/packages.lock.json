@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0-windows7.0": {
+      "JSY.Desktop.Wpf": {
+        "type": "Direct",
+        "requested": "[1.0.0-rc.2.build.16, 1.0.0-rc.2.build.16]",
+        "resolved": "1.0.0-rc.2.build.16",
+        "contentHash": "9xYZRpHsxiLcYZCRGNoDB21EmzzutenE4FedfOT36AjMvuPTi1IQxNzFWl5IVohe8sp+sZQDyYcigUgeHNUOzg==",
+        "dependencies": {
+          "JSY.Desktop.Administrator": "[1.0.0-rc.2.build.16]"
+        }
+      },
+      "Microsoft.NET.ILLink.Tasks": {
+        "type": "Direct",
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "Q9Ipt6b/cL2Kf6bxu432xjUUccvzBcsUq/4Ki8a+ZcDvs2Vz4U4jmVzt/iOKfFooEXmiLS4NQPgp/GmOny8y/Q=="
+      },
+      "JSY.Desktop.Administrator": {
+        "type": "Transitive",
+        "resolved": "1.0.0-rc.2.build.16",
+        "contentHash": "hSHhKDsfZ1FPGKavKmkzR6UwV+5R/VuBAUyaJi4N9BIGbz9zvJKLB/1AKP3wLl4kXq1HPXvIuimButdeDoNliQ=="
+      },
+      "WslDisks.Core": {
+        "type": "Project"
+      },
+      "WslDisks.Windows": {
+        "type": "Project",
+        "dependencies": {
+          "WslDisks.Core": "[1.0.0-rc.1.build.2, )"
+        }
+      }
+    },
+    "net10.0-windows7.0/win-x64": {}
+  }
+}

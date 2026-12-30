@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <RootNamespace>WslDisks</RootNamespace>
+    <AssemblyName>WslDisks.Windows</AssemblyName>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Tests" />
+    <ProjectReference Include="../Core/Core.csproj" />
+    <EmbeddedResource Include="../../linux/wsl-disk.py;../../linux/disk-tasks.py;../../linux/install.sh" LogicalName="%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

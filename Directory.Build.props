@@ -1,0 +1,23 @@
+<Project>
+  <!-- The version of the application. Every build that somebody gets has a number of its own. The README names the same one, and scripts/build.py stops when they differ. -->
+  <PropertyGroup>
+    <Version>1.0.0-rc.1.build.2</Version>
+  </PropertyGroup>
+  <!-- The build of JSY Desktop. It stands here only. After a change: work.py FOLDER lock FEED, and the digests in scripts/packages.py. -->
+  <PropertyGroup>
+    <JsyDesktop>1.0.0-rc.2.build.16</JsyDesktop>
+  </PropertyGroup>
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <Deterministic>true</Deterministic>
+    <!-- Generated names carry a checksum of the folder. With one name for every folder the same source gives the same program anywhere. -->
+    <PathMap>$(MSBuildThisFileDirectory)=/source/</PathMap>
+    <DebugType>none</DebugType>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+    <EnableSourceLink>false</EnableSourceLink>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
+</Project>

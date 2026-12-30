@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>WslDisks.Tests</RootNamespace>
+    <AssemblyName>Tests</AssemblyName>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="WslDisks.Tests.Places" Static="true" />
+    <!-- What joins the window and the engine uses no control, so it runs here on the model of a PC. -->
+    <Compile Include="../../app/Contract.cs" Link="Window/Contract.cs" />
+    <Compile Include="../../app/EngineWork.cs" Link="Window/EngineWork.cs" />
+    <Compile Include="../../app/Asking.cs" Link="Window/Asking.cs" />
+    <Compile Include="../../app/Release.cs" Link="Window/Release.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../engine/Core/Core.csproj" />
+    <ProjectReference Include="../../engine/Platform/Platform.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0-windows7.0": {
+      "JSY.Desktop.Testing": {
+        "type": "Direct",
+        "requested": "[1.0.0-rc.2.build.16, 1.0.0-rc.2.build.16]",
+        "resolved": "1.0.0-rc.2.build.16",
+        "contentHash": "pYeMVis0NiXetr19nG8Ya6QT7GZZCrgd5rTSHMxgUo2cVmYuOsUIGUIKMXRtFwL6Iv4Ha6Upjzxz4WVuECEINA==",
+        "dependencies": {
+          "JSY.Desktop.Wpf": "[1.0.0-rc.2.build.16]"
+        }
+      },
+      "JSY.Desktop.Administrator": {
+        "type": "Transitive",
+        "resolved": "1.0.0-rc.2.build.16",
+        "contentHash": "hSHhKDsfZ1FPGKavKmkzR6UwV+5R/VuBAUyaJi4N9BIGbz9zvJKLB/1AKP3wLl4kXq1HPXvIuimButdeDoNliQ=="
+      },
+      "JSY.Desktop.Wpf": {
+        "type": "Transitive",
+        "resolved": "1.0.0-rc.2.build.16",
+        "contentHash": "9xYZRpHsxiLcYZCRGNoDB21EmzzutenE4FedfOT36AjMvuPTi1IQxNzFWl5IVohe8sp+sZQDyYcigUgeHNUOzg==",
+        "dependencies": {
+          "JSY.Desktop.Administrator": "[1.0.0-rc.2.build.16]"
+        }
+      },
+      "WSL Disk Manager": {
+        "type": "Project",
+        "dependencies": {
+          "JSY.Desktop.Wpf": "[1.0.0-rc.2.build.16, 1.0.0-rc.2.build.16]",
+          "WslDisks.Windows": "[1.0.0-rc.1.build.2, )"
+        }
+      },
+      "WslDisks.Core": {
+        "type": "Project"
+      },
+      "WslDisks.Windows": {
+        "type": "Project",
+        "dependencies": {
+          "WslDisks.Core": "[1.0.0-rc.1.build.2, )"
+        }
+      }
+    },
+    "net10.0-windows7.0/win-x64": {}
+  }
+}
