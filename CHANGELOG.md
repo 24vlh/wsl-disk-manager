@@ -2,7 +2,7 @@
 
 ## 1.0.0-rc.1
 
-The first release candidate. It is not released yet.
+The first release candidate. It works on real disks, so keep a backup of files that you cannot replace.
 
 **What it is**
 
@@ -20,12 +20,28 @@ The first release candidate. It is not released yet.
 
 **How it was tested**
 
-The complete test is running. Its results come here before the release.
+- **Which Windows:** Windows 11 with build 26300.9457, and with 26300.10251 after its December update. Most operations on real disks and all jobs that were ended in the middle ran on the newer one.
+- **The engine, without real disks:** all 343 tests passed in Linux. 320 of them also passed in Windows, on a computer of GitHub with Windows Server. The other 23 run only in Linux, and they passed there. 19 of them start the programs for Linux, and four stop one job in the middle of another at every point.
+- **The tests themselves:** 236 rules of the engine were broken on purpose, one after the other. A test noticed each one.
+- **The window:** 237 screens in light, dark and high contrast, narrow and in both languages. The package with the window tests drew them in Windows 11, with invented disks. It is built from the same source as this program. 160 of 161 tests of the window passed there. The other one found the warning whose lower edge is cut off, see below. At every width and on the way with the Tab key no screen had a mistake.
+- **Every operation on real disks,** in Windows 11 with WSL and Debian: 42 cases with 536 checks, no fault. In these the app and WSL were ended at many points in the middle of a job, and once the power was cut. Afterwards the app knew each open job and finished or undid it, and the files were whole.
+- **Real disks through the window:** in Debian and in CentOS Stream 10, a person's way through the app from the first disk to a new WSL, with the app ended twice in the middle of a job and with restarts of Windows. After each job the test asked Linux and Windows whether the result was true. All steps passed in both. Two of them had no result at first in CentOS, because one ran out of its time while two test machines shared one drive. Both passed when they were repeated.
+- **The app ends in the middle:** in 21 cases with 428 checks the program was ended at every point of a job, such as a backup, a move or a new size. The next start finished or undid each one, and the files were whole.
+- **The program that works inside Linux:** it was killed 38 times, once after each change that it makes, and the power was cut twice. Each time the folder was free or the program said why it was not.
+- **A drive that goes away:** in Windows 11 a drive with connected disks was taken away while a program wrote to them, and came back while Linux stayed on. The app named the disks that Linux had lost, restarted WSL and connected them again, also when the drive came back only after the restart. A real copy of a disk with the same ID was refused while the other one was connected. Two disks held 599,000 and 601,500 lines afterwards, none of them wrong, and the check of Linux found no fault on any of the three disks.
+- **Linux without Python 3 or the disk tools:** the app installed them in a new Fedora in WSL. The same steps passed with the real package managers of Debian 13, Ubuntu 24.04, Fedora 43 and CentOS Stream 10.
+- **One folder:** with an ordinary account it starts, moves to another drive, takes a newer version beside the same `Data`, and says so when it cannot write there.
+- **Speed:** the first start after unpacking took 4 to 13 seconds, because Windows first reads and scans the files. Later starts took between 0.3 and 2.2 seconds. The app used 115 to 140 MB of memory.
+- **The package** was built twice, with the same file both times.
 
 **What to know**
 
 - The program is not signed, so Windows can warn at the first start. Compare the download with `SHA256SUMS.txt`.
 - It needs Windows 11 on a PC with an Intel or AMD processor. There is no version for ARM64, because WSL cannot connect disks on ordinary ARM PCs yet.
-- The list shows what the last look saw. When a terminal or another program connects a disk meanwhile, a row can still say that you can take it away. Press **F5** before you unplug a drive.
+- The list shows what the last look saw. When a terminal or another program connects a disk meanwhile, a row can still say that you can take it away. A disk whose drive you unplugged is shown as connected until the next look. Press **F5** before you unplug a drive.
+- The details of a disk can say that no other disk on its drive is connected, although the app cannot tell. The row of the other disk says that nobody can tell. Read the rows before you unplug a drive with several disks.
+- When three or more disks of one unplugged drive are missing, the first line names only two of them. The rows are right.
+- When a backup of several disks is not complete and the window is as low as it can be, the lower edge of the second warning is cut off. You can read its text.
 - When the app ends in the very moment after a move has copied everything, **Undo the move** can leave the finished copy on the other drive without saying so. No file is lost, and you can delete the copy yourself.
+- **Version and licences** in the help says JSY Desktop 1.0.0. The app is built with 1.0.0-rc.2 of it.
 - Not tried yet: a person who works with a screen reader, a window that moves between two real monitors, and a PC with Windows Fast Startup.
