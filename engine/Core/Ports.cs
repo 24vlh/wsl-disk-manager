@@ -227,7 +227,8 @@ public interface ILinux : IAsyncDisposable
     Task<CopiedFiles> Refresh(DiskPart source, DiskPart dest, long moment, Action<Progress> progress, CancellationToken cancel);
     Task<Changes> Since(DiskPart disk, long moment, CancellationToken cancel);
     /// <summary>Removes the hidden part of an interrupted copy.</summary>
-    Task DropCopy(Guid source, DiskPart dest, string folder, Action<Progress> progress);
+    /// <returns>True when the copy had finished. Its files have their place then and stay.</returns>
+    Task<bool> DropCopy(Guid source, DiskPart dest, string folder, Action<Progress> progress);
     Task<OpenCopy[]> OpenCopies(DiskPart disk);
     /// <summary>Nothing at all is on the disk, also nothing that the default account may not see.</summary>
     Task<bool> IsEmpty(DiskPart disk);

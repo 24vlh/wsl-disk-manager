@@ -85,7 +85,7 @@ internal sealed class CheckPanel : CarePanel
 
     private IEnumerable<string> Report(Health health) =>
     [
-        Title, Row.Path, DateTime.Now.ToString("yyyy-MM-dd HH:mm"), "", health.IsDamaged ? Wrong(health) : Lang.Say("check.healthy"),
+        Title, Row.Path, Clock.Now.ToString("yyyy-MM-dd HH:mm"), "", health.IsDamaged ? Wrong(health) : Lang.Say("check.healthy"),
         .. trial is { } now ? [$"{Lang.Say("check.account", now.Account)}: {Tried(now)}"] : Array.Empty<string>(),
         $"{Lang.Say("check.size")}: {Lang.Size(health.Total)}", $"{Lang.Say("check.free")}: {Lang.Say("check.freeIs", Lang.Size(health.Available), Lang.Size(health.Free))}",
         .. health.Files.Select(file => "  " + WslDisks.Names.Plain(file)), "", health.Report.Trim()
@@ -121,7 +121,7 @@ internal sealed class RepairPanel : CarePanel
     {
         bool isCovered = await Work.IsCovered(Row.Path);
         var form = new Form([.. Users, Words.Body(HasErrors ? Lang.Say(Rows.StillWrites(Window.View(Row.Path)!) ? "errors.whatWrites" : "errors.what", Row.Title) : Lang.Say("repair.none", Row.Title)),
-            isCovered ? new PanelLine("backupVerified", Lang.Say("repair.covered"), Lang.Say("repair.coveredIs", Lang.When(backed?.LocalDateTime ?? DateTime.Now))) { IsBoxed = true, State = Tone.Active }
+            isCovered ? new PanelLine("backupVerified", Lang.Say("repair.covered"), Lang.Say("repair.coveredIs", Lang.When(backed?.LocalDateTime ?? Clock.Now))) { IsBoxed = true, State = Tone.Active }
                 : new PanelLine("backup", backed is { } when ? Lang.Say("errors.backed", Lang.When(when.LocalDateTime)) : Lang.Say("errors.notBacked"), Lang.Say(backed is null ? "repair.firstCopy" : "repair.newCopy")) { IsBoxed = true, State = Tone.Caution },
             Words.Body(isCovered ? Lang.Say("errors.repairIs") : Lang.Say("errors.repairIs") + " " + Lang.Say("repair.stays", Row.Title)), linux.Field, .. isCovered ? Array.Empty<UIElement>() : [place, kind.Parts],
             new Cluster(new Command(Lang.Say("repair.check"), () => Window.Check(Row)).Button(Look.Link), new Command(Lang.Say("repair.takeFirst"), () => Window.Open(new InsidePanel(Window, Source.Of(Row)) { Previous = this })).Button(Look.Link)),

@@ -180,6 +180,8 @@ public sealed record Work(Guid Id, Kind Kind, string Step, DateTimeOffset Began,
     /// <summary>Move everything: the name that the other disk takes over. Title is the new name of the old one, and ToTitle what the other one was called before.</summary>
     public string? NewTitle { get; init; }
     public string? ToTitle { get; init; }
+    /// <summary>Copy files and move everything: it is undone, but the copy had finished and stays on the other disk.</summary>
+    public bool IsLeft { get; init; }
     /// <summary>Copy files and move everything: where the files go on the other disk.</summary>
     internal string Inner => (Kind == Kind.MoveAll ? Place : Folder) ?? "";
     internal CopyChoice Choice => new(Inner, Picks, Names, Answers);

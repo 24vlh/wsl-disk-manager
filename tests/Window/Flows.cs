@@ -37,7 +37,7 @@ internal static partial class Tests
         ("files-compare", () => new(), screen => Look(screen, Music, Later).Push("Compare two…").Wait(400)),
         ("files-different", () => new(), screen => Look(screen, Music, On("E", @"Old\films.vhdx")).Push("Compare two…").Wait(400)),
         ("not-a-backup", () => new(), screen => { _ = ((MainWindow)screen.Window).Restore(Music); screen.Wait(300); }),
-        ("connect-how", () => new(), screen => screen.Menu(2).Pick("Linux, folder and restart…").Wait(400)),
+        ("connect-how", () => new Sample().WithRestart(), screen => screen.Menu(2).Pick("Linux, folder and restart…").Wait(400)),
         ("connect-how-connected", () => new Sample().WithoutPrograms(), screen => screen.Menu(0).Pick("Linux, folder and restart…").Wait(400)),
         ("connect-how-once", () => new(), screen => screen.Menu(2).Pick("Linux, folder and restart…").Wait(400).Push("Use it once").Wait(200)),
         ("connect-how-old-linux", () => new Sample { SilentLinux = ["CentOS-10"] }.WithOldLinux(), screen => { screen.Menu(2).Pick("Linux, folder and restart…").Wait(400); screen.All<Picker<Guid>>().First().Open(); screen.Wait(300); }),

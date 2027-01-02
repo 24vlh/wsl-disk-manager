@@ -65,7 +65,9 @@ internal sealed class TestWindow : IDisposable
 
     private static T Use<T>(string name, PatternInterface pattern, string what) where T : class
     {
-        var peer = All().FirstOrDefault(peer => peer.GetName() == name && peer.GetPattern(pattern) is T) 
+        // A button in a row also names its line, such as "Open, Projects". The short name counts when nothing has it alone, as in TestWindow.
+        var peer = All().FirstOrDefault(peer => peer.GetName() == name && peer.GetPattern(pattern) is T)
+            ?? All().FirstOrDefault(peer => peer.GetName().StartsWith(name + ", ", StringComparison.Ordinal) && peer.GetPattern(pattern) is T)
             ?? throw new InvalidOperationException($"There is no {what} \"{name}\". There are: {string.Join(", ", All().Where(peer => peer.GetPattern(pattern) is T).Select(peer => $"\"{peer.GetName()}\""))}.");
         // For a screen reader a button that is off is none.
         if (!peer.IsEnabled()) throw new ElementNotEnabledException($"\"{name}\" is off.");

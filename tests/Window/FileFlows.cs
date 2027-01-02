@@ -99,7 +99,7 @@ internal static partial class Tests
         ("repair-covered", () => new Sample { IsSafe = true }.WithBackups().Broken(), screen => Row(screen, 0, "Repair…").Wait(400)),
         ("repair-last", () => new Sample().Broken(), screen => Row(screen, 0, "Repair…").Wait(400).End()),
         ("repair-no-room", () => new Sample { Fails = ("copy", Codes.NoRoom) }.WithBackups().Broken(), screen => Row(screen, 0, "Repair…").Wait(400).Push("Copy, then repair").Wait(900)),
-        ("repair-running", () => new Sample { HoldAt = .5, Pace = TimeSpan.FromMilliseconds(10) }.WithBackups().Broken(), screen => Row(screen, 0, "Repair…").Wait(400).Push("Copy, then repair").Wait(1500)),
+        ("repair-running", () => new Sample { HoldAt = .5, Pace = TimeSpan.FromMilliseconds(10) }.WithBackups().Broken(), screen => { Aged(Row(screen, 0, "Repair…").Wait(400).Push("Copy, then repair").Wait(1500), 120_000); screen.Wait(1300); }),
         ("repair-without", () => new Sample().Broken(), screen => Row(screen, 0, "Repair…").Wait(400).Push("Repair without a copy…").Wait(300)),
         ("repair-without-yes", () => new Sample().Broken(), screen => { Row(screen, 0, "Repair…").Wait(400).Push("Repair without a copy…").Wait(300); screen.All<CheckBox>().Last().IsChecked = true; screen.Wait(200); }),
         ("room-in-file", () => new Sample().NearlyFull().WithoutPrograms(), screen => { screen.Menu(0).Pick("Change the size…").Wait(400); screen.Option(screen.All<RadioButton>().First()); }),

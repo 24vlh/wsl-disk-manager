@@ -1290,16 +1290,17 @@ def dress(give, handle):
 
 
 def drop(source, dest, folder=''):
-    """Remove an interrupted copy. Files that already have their final place stay."""
+    """Remove an interrupted copy. Files that already have their final place stay, and the answer says so. Only the notes of the copy tell it, so they are read first."""
     with mounted_at(dest, True) as right:
         with opened(right) as root:
             alone(root)
-            found = False
+            found, name = False, staging(source['image'], folder)
+            stays = bool(note(right/(name + '.done'))) or bool(folder) and note(right/inner(folder)).get('source') == source['image']
             for end in ('', '.done', '.plan'):
                 with contextlib.suppress(FileNotFoundError):
-                    remove(root, staging(source['image'], folder) + end)
+                    remove(root, name + end)
                     found = True
-    return dict(partial=found)
+    return dict(partial=found, stays=stays)
 
 
 # Check, repair, grow and trim

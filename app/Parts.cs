@@ -92,7 +92,7 @@ internal static class Parts
     public static Command Save(MainWindow window, string name, Func<IEnumerable<string>> lines) => new(Lang.Say("parts.save"), () =>
     {
         string plain = string.Concat(name.Select(letter => System.IO.Path.GetInvalidFileNameChars().Contains(letter) ? '-' : letter));
-        if (FileChoice.SaveFile("reports", $"{plain} {DateTime.Now:yyyy-MM-dd}.txt", new FileKind(Lang.Say("parts.text"), "txt")) is not { } file) return;
+        if (FileChoice.SaveFile("reports", $"{plain} {Clock.Now:yyyy-MM-dd}.txt", new FileKind(Lang.Say("parts.text"), "txt")) is not { } file) return;
         try { File.WriteAllText(file, string.Join("\r\n", lines()) + "\r\n", new UTF8Encoding(false)); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {

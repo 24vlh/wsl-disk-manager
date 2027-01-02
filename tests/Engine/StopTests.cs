@@ -647,6 +647,37 @@ internal sealed class StopTests
         }
     }
 
+    private static string Files(World world, string path) => string.Join(' ', world.Pc.Files[path].Entries.Order(StringComparer.Ordinal));
+
+    /// <summary>A copy that had finished stays on the other disk when its work is undone. Whoever undoes it must hear that, and must not hear it when nothing stayed.</summary>
+    public async Task Undone_work_says_whether_a_finished_copy_stays()
+    {
+        foreach (bool isMove in new[] { false, true })
+        {
+            int stayed = 0, gone = 0;
+            Tried(await AtEachPoint(() =>
+            {
+                var world = new World(true);
+                if (isMove) world.Pc.Files[Other].Entries.Clear();
+                return world;
+            }, world => isMove ? world.Engine.MoveAll(Main, Other, "", "Work, old") : world.Engine.CopyFiles(Main, Other, new("new")), async world =>
+            {
+                string before = isMove ? "" : "mine";
+                foreach (var work in world.Engine.Unfinished.Where(Engine.CanUndo).ToArray())
+                {
+                    var result = await world.Engine.Undo(work.Id);
+                    if (result.Code == Codes.NotAsked) continue;
+                    Ok(result);
+                    bool stays = Files(world, Other) != before;
+                    Same(stays ? Other : null, result.CopyOn?.Path);
+                    if (stays) stayed++;
+                    else gone++;
+                }
+            }), 20);
+            True(stayed > 0 && gone > 0, $"No point with a finished copy, or none without: {stayed} and {gone}.");
+        }
+    }
+
     // The second half of the functions
 
     private static readonly string Backups = On('D', @"Backups"), Mine = On('D', @"Mine\out");

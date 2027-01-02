@@ -8,9 +8,9 @@ from urllib.request import urlopen
 VERSION = re.search(r"<JsyDesktop>(.+?)</JsyDesktop>", (Path(__file__).resolve().parent.parent/"Directory.Build.props").read_text())[1]
 RELEASE = "v" + VERSION.partition(".build.")[0]
 DIGESTS = {
-    "JSY.Desktop.Wpf": "081f2f2242848fccca764c53685e1c3066e9bdbcd8719c263b9736322727cba7",
-    "JSY.Desktop.Testing": "297b74c4ceeca5a8782870deeb4b1df06056030e6ecb68ae8d180dadce750eed",
-    "JSY.Desktop.Administrator": "581386fef895cc736c9b593968bc1c1f9944d3ad221daee786dde0a4544cc0ce",
+    "JSY.Desktop.Wpf": "e8d9da037e0e4a5e92653bfb26c9444882f55c487334738d16603da3d06614d8",
+    "JSY.Desktop.Testing": "7cf0288122724e027a53bee09b4622a5c911ac9e26ff6f769f1dcdb1ab9aadf3",
+    "JSY.Desktop.Administrator": "1778e3cda1b15ec2f6f6a710aff1b701b3f52fdec60ae8c02c2d59f29a479b42",
 }
 
 

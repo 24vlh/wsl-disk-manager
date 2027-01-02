@@ -406,9 +406,22 @@ class Copies(Folders):
             with self.assertRaises(self.space['Cancelled']):
                 self.transfer('new')
         self.assertEqual(2, len(os.listdir(self.right)))
-        self.assertEqual(dict(partial=True), self.space['drop'](dict(image=IMAGE), dict(image=OTHER), 'new'))
-        self.assertEqual(dict(partial=False), self.space['drop'](dict(image=IMAGE), dict(image=OTHER), 'new'))
+        self.assertEqual(dict(partial=True, stays=False), self.space['drop'](dict(image=IMAGE), dict(image=OTHER), 'new'))
+        self.assertEqual(dict(partial=False, stays=False), self.space['drop'](dict(image=IMAGE), dict(image=OTHER), 'new'))
         self.assertEqual(['lost+found'], os.listdir(self.right))
+
+    def finished(self, folder):
+        self.fill()
+        self.disks()
+        self.transfer(folder, work='11111111-1111-1111-1111-111111111111')
+        self.assertTrue(self.space['drop'](dict(image=IMAGE), dict(image=OTHER), folder)['stays'])
+        self.assertTrue((self.right/folder/'a/one').exists())
+
+    def test_a_finished_copy_in_a_folder_stays_and_the_answer_says_so(self):
+        self.finished('new')
+
+    def test_a_finished_copy_of_everything_stays_and_the_answer_says_so(self):
+        self.finished('')
 
     def test_an_unreadable_file_is_named(self):
         (self.left/'locked').write_text('x')

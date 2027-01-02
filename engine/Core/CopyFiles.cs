@@ -216,7 +216,7 @@ public sealed partial class Engine
     {
         await DropPart(run);
         data.Finish(run.Work.Id);
-        return new(End.Done) { Disk = data.Disk(run.Work.To!) };
+        return new(End.Done) { Disk = data.Disk(run.Work.To!), CopyOn = run.Work.IsLeft ? data.Disk(run.Work.To!) : null };
     }
 
     /// <summary>Removes what an interrupted copy left on a disk when nothing here knows that copy any more, for example because another PC made it.</summary>
@@ -237,7 +237,8 @@ public sealed partial class Engine
         await using (var linux = await wsl.Open(await Target(work.Distribution ?? Guid.Empty, default), run.Tell, default))
         {
             await Lend(run, linux, to);
-            await linux.DropCopy(work.Image, new(work.Made, to.Capacity, work.NewUuid), work.Inner, run.Tell);
+            // Written down at once: Linux has no note about the copy any more, and a second try could not know it.
+            if (await linux.DropCopy(work.Image, new(work.Made, to.Capacity, work.NewUuid), work.Inner, run.Tell)) Step(run, run.Work.Step, now => now with { IsLeft = true });
         }
         await Close(run);
     }

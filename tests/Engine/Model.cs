@@ -934,12 +934,13 @@ internal sealed class Helper(Pc pc, Pc.Linux linux) : ILinux
         return Task.FromResult(Tree.Now);
     }
 
-    public Task DropCopy(Guid source, DiskPart dest, string folder, Action<Progress> progress)
+    public Task<bool> DropCopy(Guid source, DiskPart dest, string folder, Action<Progress> progress)
     {
         pc.Tick("");
         Find(dest).Open.Remove((source, folder));
+        bool stays = Find(dest).Noted.ContainsKey((source, folder));
         pc.Tick("drop the copy");
-        return Task.CompletedTask;
+        return Task.FromResult(stays);
     }
 
     public Task<bool> IsEmpty(DiskPart disk)

@@ -370,18 +370,20 @@ public sealed partial class Engine
             await GiveBack(run, linux);
         }
         await GiveUpPlace(run);
+        // A disk that was made for the move goes with everything on it.
         if (run.Work.IsNewDisk) await DropNew(run);
         var work = run.Work;
+        var left = work.IsLeft && !work.IsNewDisk ? data.Disk(work.To!) : null;
         if (work.IsLook)
         {
             // Nothing has happened to the old disk.
             data.Finish(work.Id);
-            return new(End.Done) { Disk = data.Disk(work.Path) };
+            return new(End.Done) { Disk = data.Disk(work.Path), CopyOn = left };
         }
         if (!work.Connect && work.Auto == true) await WishAgain(run);
         // It came back by itself with a start of WSL. That is where it belongs.
         else if (!work.Connect && work.Folder is not null && files.Read(work.Path).InUse == true) run.Work = work with { Connect = true };
-        return await Rejoin(run);
+        return await Rejoin(run) with { CopyOn = left };
     }
 
     /// <summary>

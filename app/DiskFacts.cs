@@ -22,7 +22,7 @@ internal sealed class DiskFacts : SidePanel
     }
 
     /// <summary>Everything here that can change while the panel is open.</summary>
-    private string Signature => string.Join('\n', row.Title, row.Linux, row.LinuxDetail, row.Away, row.AwayDetail, row.Free, row.Next, view.State, view.Returns, view.NotBack, view.IsOnce, view.IsForeign, view.File.Allocated >> 30, view.Linux?.Errors, view.Linux?.Partial?.Length,
+    private string Signature => string.Join('\n', row.Title, row.Linux, row.LinuxDetail, row.Away, row.AwayDetail, window.Drive(row), row.Free, row.Next, view.State, view.Returns, view.NotBack, view.IsOnce, view.IsForeign, view.File.Allocated >> 30, view.Linux?.Errors, view.Linux?.Partial?.Length,
         view.Unfinished?.Id, view.Unfinished?.Step, window.OldFile(row)?.Path, window.LastBackup(row), window.CannotChoose(row), window.CannotCopy(row), window.CannotTake(row));
 
     /// <summary>The list was read anew. The details of a disk never say something else than its row.</summary>

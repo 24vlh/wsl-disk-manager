@@ -8,7 +8,7 @@ namespace WslDisks.App;
 internal sealed class BackUpSetPanel : ManyPanel
 {
     private readonly (Row Row, CheckBox Tick, long Bytes)[] disks;
-    private readonly TextBox name = new() { Text = Lang.Say("set.usual", Lang.Date(DateTime.Today)) };
+    private readonly TextBox name = new() { Text = Lang.Say("set.usual", Lang.Date(Clock.Now.Date)) };
     private readonly PathField place = new(Lang.Say("backup.folder"), PathMode.Folder, "backups") { IsWritten = true, MayBeNew = true };
     private readonly FormChoice kind = new();
     private readonly Command go;

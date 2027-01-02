@@ -54,7 +54,7 @@ internal sealed class PreparePanel : ManyPanel
         SetResult? result = null;
         var stack = await Run(Title, rows, Lang.Say("new.stop"), async (job, steps, stop) =>
         {
-            result = await Work.Prepare([.. rows.Select(row => row.Path)], list, Lang.Say("set.usual", Lang.Date(DateTime.Today)), to, Steps(job, rows, steps, to is null ? null : progress => progress.Step is "copy" or "compare"), stop);
+            result = await Work.Prepare([.. rows.Select(row => row.Path)], list, Lang.Say("set.usual", Lang.Date(Clock.Now.Date)), to, Steps(job, rows, steps, to is null ? null : progress => progress.Step is "copy" or "compare"), stop);
             Settle(rows, steps, result.Disks);
             // The list itself can be what failed. Then it stands in the answer under its own path.
             foreach (var one in result.Disks.Where(disk => disk.Path == list && !disk.Result.Ok)) job.Write(new Problem(one.Result).Message + " " + one.Result.Detail);

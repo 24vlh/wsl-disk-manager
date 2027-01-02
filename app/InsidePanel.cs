@@ -63,7 +63,7 @@ internal sealed class TakePanel : SidePanel
         (Title, Detail, HelpSubject) = (Lang.Say("take.title"), source.Title, "inside");
         // Only a disk of the list whose file is there can take something back.
         var back = source is { IsDisk: false, Disk: { } disk } && window.View(disk) is { State: not (State.FileMissing or State.DriveMissing or State.Unusable) } view ? view : null;
-        string name = source.Name, fresh = Lang.Say("take.folder", DateTime.Now.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+        string name = source.Name, fresh = Lang.Say("take.folder", Clock.Now.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
         RadioButton into = Choice.Pick("take", Lang.Say("take.back", name), Lang.Say("take.backIs", fresh)), old = Choice.Pick("take", Lang.Say("take.old"), Lang.Say("take.oldIs")),
             other = Choice.Pick("take", Lang.Say("take.other"), Lang.Say("take.otherIs")), outside = Choice.Pick("take", Lang.Say("take.windows"), Lang.Say("take.windowsIs"));
         var folder = new PathField(Lang.Say("take.place"), PathMode.Folder, "files") { IsWritten = true, MayBeNew = true, PickTitle = Lang.Say("take.place") };

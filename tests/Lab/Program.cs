@@ -219,7 +219,7 @@ internal sealed class CutLinux(ILinux real, Action<string> act) : ILinux
     public async Task<CopiedFiles> Refresh(DiskPart source, DiskPart dest, long moment, Action<Progress> progress, CancellationToken cancel)
     { act("refresh"); var copied = await real.Refresh(source, dest, moment, progress, cancel); act("refreshed"); return copied; }
     public Task<Changes> Since(DiskPart disk, long moment, CancellationToken cancel) => real.Since(disk, moment, cancel);
-    public async Task DropCopy(Guid source, DiskPart dest, string folder, Action<Progress> progress) { act("drop copy"); await real.DropCopy(source, dest, folder, progress); act("dropped copy"); }
+    public async Task<bool> DropCopy(Guid source, DiskPart dest, string folder, Action<Progress> progress) { act("drop copy"); bool stays = await real.DropCopy(source, dest, folder, progress); act("dropped copy"); return stays; }
     public Task<OpenCopy[]> OpenCopies(DiskPart disk) => real.OpenCopies(disk);
     public Task<bool> IsEmpty(DiskPart disk) => real.IsEmpty(disk);
     public Task<Listing> List(DiskPart disk, string folder, CancellationToken cancel) => real.List(disk, folder, cancel);

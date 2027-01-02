@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.0-rc.2
+
+The second release candidate. It is not published yet.
+
+**What is corrected**
+
+- A row could go on saying that a disk can be taken away after a terminal had connected it again. Now the app looks again when you come back to its window, and every 30 seconds while the window can be seen. Until the answer is there, no row says "yes". When no answer comes, the app says so.
+- The app said that no other disk on a drive was connected, although one of them gave no answer. Now it names that disk and advises to leave the drive plugged in.
+- **Undo the move** left a finished copy on the other disk without a word. The copy still stays, and now a notice says where.
+- With three or more missing disks the first line named only two. Now it counts the rest, and it names every drive that is away.
+- After **Go on** the panel said that the work is finished while the list still said that it stopped halfway.
+- The help names the exact build of JSY Desktop.
+
 ## 1.0.0-rc.1
 
 The first release candidate. It works on real disks, so keep a backup of files that you cannot replace.

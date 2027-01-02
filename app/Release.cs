@@ -12,7 +12,7 @@ public sealed class Release(IDiskWork work, string path, Result first, Func<int,
 
     /// <summary>The first try is the one that led here. What it began is still open, so every other one goes on with it.</summary>
     public int Count { get; private set; } = 1;
-    public DateTimeOffset Since { get; } = DateTimeOffset.Now;
+    public DateTimeOffset Since { get; } = Clock.Now;
     /// <summary>What the last try said.</summary>
     public Result Last { get; private set; } = first;
     public bool IsTrying { get; private set; }

@@ -5,7 +5,7 @@
   </PropertyGroup>
   <!-- The build of JSY Desktop. It stands here only. After a change: work.py FOLDER lock FEED, and the digests in scripts/packages.py. -->
   <PropertyGroup>
-    <JsyDesktop>1.0.0-rc.2.build.16</JsyDesktop>
+    <JsyDesktop>1.0.0-rc.3.build.18</JsyDesktop>
   </PropertyGroup>
   <PropertyGroup>
     <LangVersion>latest</LangVersion>

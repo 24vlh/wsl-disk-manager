@@ -22,7 +22,7 @@ internal static partial class Tests
         ("install-gets", () => NoPython(.1), screen => Wanting(screen).Push("Install Python 3").Wait(500)),
         ("install-must-end", () => NoPython(.2), screen => Wanting(screen).Push("Install Python 3").Wait(500)),
         ("install-offline", () => new() { Lacks = { [Ubuntu.Name] = Codes.Python }, InstallFails = [Codes.Offline] }, screen => Wanting(screen).Push("Install Python 3").Wait(700)),
-        ("install-goes-on", () => NoPython(), screen => Wanting(screen).Push("Install Python 3").Wait(900)),
+        ("install-goes-on", () => NoPython(.3), screen => { Aged(Wanting(screen).Push("Install Python 3").Wait(900), 70_000); screen.Wait(1300); }),
         ("install-not-now", () => NoPython(), screen => Wanting(screen).Push("Not now").Wait(500)),
         ("install-tools", () => new() { Lacks = { [Ubuntu.Name] = Codes.Tools } }, screen => Wanting(screen)),
         ("linux-no-python", () => NoPython(), screen => More(screen, "Disks in Linux…"))

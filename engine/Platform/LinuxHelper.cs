@@ -363,7 +363,8 @@ internal sealed class LinuxHelper : ILinux
     public async Task<long> CloseCopy(Guid source, DiskPart dest, string folder) => (await Ask<Closed>(new { @do = "close", source = new { image = source }, dest, folder }, 600)).Time;
     public Task<CopiedFiles> Refresh(DiskPart source, DiskPart dest, long moment, Action<Progress> progress, CancellationToken cancel) => Ask<CopiedFiles>(new { @do = "refresh", source, dest, moment }, 0, progress, cancel);
     public Task<Changes> Since(DiskPart disk, long moment, CancellationToken cancel) => Ask<Changes>(new { @do = "since", disk, moment }, 0, null, cancel);
-    public Task DropCopy(Guid source, DiskPart dest, string folder, Action<Progress> progress) => Ask<Nothing>(new { @do = "drop", source = new { image = source }, dest, folder }, 0, progress);
+    private sealed record Dropped(bool Stays);
+    public async Task<bool> DropCopy(Guid source, DiskPart dest, string folder, Action<Progress> progress) => (await Ask<Dropped>(new { @do = "drop", source = new { image = source }, dest, folder }, 0, progress)).Stays;
     public async Task<OpenCopy[]> OpenCopies(DiskPart disk) => (await Ask<Parts>(new { @do = "parts", disk }, 600)).All;
     private sealed record Bare(bool Empty);
     public async Task<bool> IsEmpty(DiskPart disk) => (await Ask<Bare>(new { @do = "empty", disk }, 600)).Empty;

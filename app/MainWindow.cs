@@ -22,6 +22,18 @@ public sealed class MainWindow : AppShell
     private readonly ListPage page;
     private Seen? seen;
     private int looks, newest;
+    private Sight sight;
+    private DateTime began, answered;
+    private readonly System.Windows.Threading.DispatcherTimer timer = new() { Interval = Pauses.Every };
+    /// <summary>
+    /// Nothing tells the app that a terminal connected a disk. So it looks again when the window comes to the front and while the window can be seen.
+    /// Linux ends by itself some 15 seconds after its last program, so looks that are further apart never keep it awake.
+    /// </summary>
+    /// <param name="Least">The least time between two looks that begin by themselves.</param>
+    /// <param name="Every">The time between two looks while the window only stands there.</param>
+    /// <param name="Patience">How long a look may take before the app says that it does not know.</param>
+    internal sealed record Looks(TimeSpan Least, TimeSpan Every, TimeSpan Patience);
+    internal static Looks Pauses { get; set; } = new(TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(10));
     private SidePanel? settings;
     private FindPanel? finding;
     private (int InLinux, EmptyPage? Page) nothing;
@@ -114,6 +126,10 @@ public sealed class MainWindow : AppShell
         answer.Run(Lang.Say("answer.look"));
         // It reads its own list and what Linux shows now. It looks for nothing: that begins only with the person.
         Loaded += async (_, _) => await Refresh();
+        Activated += (_, _) => LookAgain(isBack: true);
+        timer.Tick += (_, _) => LookAgain(isBack: false);
+        timer.Start();
+        Closed += (_, _) => timer.Stop();
     }
 
     internal AppStarted App { get; }
@@ -257,24 +273,65 @@ public sealed class MainWindow : AppShell
     /// <summary>What was done has no tick any more. What is left can be tried again.</summary>
     internal void Untick(string[] done) => list.SetTicked(list.Ticked.Except(done).ToArray());
 
-    internal async Task Refresh()
+    internal Task Refresh() => LookNow(false);
+
+    /// <summary>Looks without being asked. Rows that call a disk free say that they are not sure until the answer is there.</summary>
+    /// <param name="isBack">The person comes back to the window, so anything can have happened meanwhile.</param>
+    private void LookAgain(bool isBack)
+    {
+        timer.Interval = Pauses.Every;
+        if (seen is null || !IsVisible || WindowState == System.Windows.WindowState.Minimized) return;
+        var since = DateTime.UtcNow - began;
+        if (since < Pauses.Least)
+        {
+            // The last look may have missed what happened right after it.
+            if (isBack && since >= TimeSpan.Zero) timer.Interval = Pauses.Least - since;
+            return;
+        }
+        // One that still runs is given up only when its time is over.
+        if (newest < looks && since < Pauses.Patience) return;
+        // The PC can have slept since the last answer.
+        if (sight == Sight.Sure && (isBack || DateTime.UtcNow - answered > 2 * Pauses.Every)) Doubt(Sight.Looking);
+        _ = LookNow(true);
+    }
+
+    private void Doubt(Sight now)
+    {
+        if (sight == now) return;
+        sight = now;
+        Draw();
+    }
+
+    /// <summary>A look that takes too long leaves nobody with an old answer.</summary>
+    private async Task Wait(int number)
+    {
+        await Task.Delay(Pauses.Patience);
+        if (newest < number) Doubt(Sight.Silent);
+    }
+
+    /// <param name="isQuiet">Nobody asked for this look, so only the rows say that it failed.</param>
+    private async Task LookNow(bool isQuiet)
     {
         // Looks overlap. One that began earlier and ends later saw an older state, so it changes nothing.
         int number = ++looks;
-        Seen answered;
-        try { answered = await Work.Look(); }
+        began = DateTime.UtcNow;
+        Seen answer;
+        _ = Wait(number);
+        try { answer = await Work.Look(); }
         catch (Refusal refusal)
         {
             if (number < newest) return;
+            Doubt(Sight.Silent);
+            if (isQuiet && seen is not null) return;
             // Without its own list the app knows no disk. It says so in place of an empty page.
             var result = Result.Of(refusal, false);
             Tell(Outcome.Failure, new Problem(result).Message, new Command(Lang.Say("refresh"), Refresh), result.Detail);
-            answer.Show(Verdict.No, Lang.Say("answer.blind"));
+            this.answer.Show(Verdict.No, Lang.Say("answer.blind"));
             return;
         }
         if (number < newest) return;
         var known = seen?.Overview.Disks.Select(view => view.Disk.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        (newest, seen) = (number, answered);
+        (newest, seen, sight, answered) = (number, answer, Sight.Sure, DateTime.UtcNow);
         if (seen.PutAside.Length > aside)
         {
             aside = seen.PutAside.Length;
@@ -373,6 +430,11 @@ public sealed class MainWindow : AppShell
         {
             answer.Show(kind, "");  // The earlier answer is no longer true, so it does not stay.
             answer.Run(words);
+            return;
+        }
+        if (kind == Verdict.Yes && sight == Sight.Silent)
+        {
+            answer.Show(Verdict.NeedsYou, Lang.Say("answer.silent"), next: new Command(Lang.Say("refresh"), Refresh));
             return;
         }
         if (kind == Verdict.Yes && failed is { } bad && All().FirstOrDefault(row => row.Path == bad.Path) is { Next: Do.Connect or Do.Place } away)
@@ -526,7 +588,11 @@ public sealed class MainWindow : AppShell
         ClosePanel();
         await Refresh();
         if (!result.Ok) Failed(result);
+        else if (Stays(result) is { } stays) Tell(Outcome.Information, stays, new Command(Lang.Say("do.show"), () => ShowDisk(result.CopyOn!.Path)));
     }
+
+    /// <summary>Undone work can leave a copy that had finished. Nobody would look for it, and it takes room.</summary>
+    internal static string? Stays(Result result) => result.CopyOn is { } disk ? Lang.Say("undo.stays", Rows.Title(disk)) : null;
 
     internal void Failed(Result result) => Tell(Outcome.Failure, new Problem(result).Message, null, result.Detail);
 
@@ -550,7 +616,7 @@ public sealed class MainWindow : AppShell
 
     /// <summary>The disks that move now, each with the file that its content goes to.</summary>
     private Dictionary<string, string> Going() => moves.Where(move => Jobs.Find(move.Key) is { IsActive: true }).ToDictionary(move => move.Key, move => move.Value.To);
-    private Row[] All() => Rows.Of(seen!, Going());
+    private Row[] All() => Rows.Of(seen!, Going(), sight);
 
     private DiskView View(Row row) => View(row.Path)!;
     internal DiskView? View(string path) => seen?.Overview.Disks.FirstOrDefault(view => view.Disk.Path.Equals(path, StringComparison.OrdinalIgnoreCase));
@@ -570,15 +636,14 @@ public sealed class MainWindow : AppShell
 
     /// <summary>What a free disk allows now, in one sentence with the next step. A drive is free only when no other disk on it is connected.</summary>
     internal string Freed(Row row) => View(row).Room is not { IsRemovable: true } ? Lang.Say("free.done", row.Title)
-        : Beside(row) is { } other ? Lang.Say("free.doneFile", row.Title, row.Drive, Rows.Title(other.Disk)) : Lang.Say("free.doneDrive", row.Title, row.Drive);
-
-    private DiskView? Beside(Row row) => seen!.Overview.Disks.FirstOrDefault(view => view.Disk.Path != row.Path && view.Disk.Path[..2].Equals(row.Drive, StringComparison.OrdinalIgnoreCase) && view.File.InUse == true);
+        : Rows.Beside(seen!, row.Path) is { } other ? Lang.Say(Rows.IsSilent(other) ? "free.doneSilent" : "free.doneFile", row.Title, row.Drive, Rows.Title(other.Disk)) : Lang.Say("free.doneDrive", row.Title, row.Drive);
 
     /// <summary>What to know before the drive is unplugged, or nothing for a drive inside the PC.</summary>
     internal string Drive(Row row)
     {
         if (View(row).Room is not { IsRemovable: true }) return "";
-        return Beside(row) is not { } other ? Lang.Say("free.eject", row.Drive) : Lang.Say("free.other", Rows.Title(other.Disk), row.Drive);
+        if (row.IsDoubted) return Lang.Say("free.wait", row.Title, row.Drive);
+        return Rows.Beside(seen!, row.Path) is not { } other ? Lang.Say("free.eject", row.Drive) : Lang.Say(Rows.IsSilent(other) ? "free.otherSilent" : "free.other", Rows.Title(other.Disk), row.Drive);
     }
 
     internal void Next(string path)

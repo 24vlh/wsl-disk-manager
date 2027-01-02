@@ -64,7 +64,7 @@ internal sealed class TakeAwayPanel : DiskPanel
             return;
         }
         if (job.State is not (JobState.Done or JobState.Partly)) return;
-        Status = new StateLabel { State = job.State == JobState.Done ? Tone.Active : Tone.Caution, Label = Lang.Say("free.since", DateTime.Now.ToString("HH:mm", Lang.Culture)) };
+        Status = new StateLabel { State = job.State == JobState.Done ? Tone.Active : Tone.Caution, Label = Lang.Say("free.since", Clock.Now.ToString("HH:mm", Lang.Culture)) };
         SetButtons(new Command(Lang.Say("free.show"), () => Work.ShowFile(Row.Path)).Button(), new Command(Lang.Say("free.again"), () => Window.Next(Row.Path)).Button());
     }
 }

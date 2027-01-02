@@ -4,11 +4,11 @@
     "net10.0-windows7.0": {
       "JSY.Desktop.Wpf": {
         "type": "Direct",
-        "requested": "[1.0.0-rc.2.build.16, 1.0.0-rc.2.build.16]",
-        "resolved": "1.0.0-rc.2.build.16",
-        "contentHash": "9xYZRpHsxiLcYZCRGNoDB21EmzzutenE4FedfOT36AjMvuPTi1IQxNzFWl5IVohe8sp+sZQDyYcigUgeHNUOzg==",
+        "requested": "[1.0.0-rc.3.build.18, 1.0.0-rc.3.build.18]",
+        "resolved": "1.0.0-rc.3.build.18",
+        "contentHash": "oHRVBvWMWL+XQAWZVBEbPvIO3DgeBv4hNiRtiZiOXUcFpTypkjJ6rArzc7KRAyMtEOQ2wHad3wziHV1vxEbaBA==",
         "dependencies": {
-          "JSY.Desktop.Administrator": "[1.0.0-rc.2.build.16]"
+          "JSY.Desktop.Administrator": "[1.0.0-rc.3.build.18]"
         }
       },
       "Microsoft.NET.ILLink.Tasks": {
@@ -19,8 +19,8 @@
       },
       "JSY.Desktop.Administrator": {
         "type": "Transitive",
-        "resolved": "1.0.0-rc.2.build.16",
-        "contentHash": "hSHhKDsfZ1FPGKavKmkzR6UwV+5R/VuBAUyaJi4N9BIGbz9zvJKLB/1AKP3wLl4kXq1HPXvIuimButdeDoNliQ=="
+        "resolved": "1.0.0-rc.3.build.18",
+        "contentHash": "WL/JE9cMQg1xJLnZe4KJ/egyoL5NnSP096vWoiWO2bmOLmUYfj7KTu9GQaoDrBpQJt+A0h6f3gb7GOyhTUnCiw=="
       },
       "WslDisks.Core": {
         "type": "Project"

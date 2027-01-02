@@ -58,7 +58,7 @@ internal sealed class FreePanel : SidePanel
             SetCommands(new Command(Lang.Say("restart.wsl"), () => window.RestartWsl(row)), new Command(Lang.Say("connect.again"), () => window.Next(row.Path)));
             return;
         }
-        Status = new StateLabel { State = Tone.Active, Label = Lang.Say("free.since", DateTime.Now.ToString("HH:mm", Lang.Culture)) };
+        Status = new StateLabel { State = Tone.Active, Label = Lang.Say("free.since", Clock.Now.ToString("HH:mm", Lang.Culture)) };
         Body = new Stack(new Notice { Outcome = Outcome.Verified, Message = window.Freed(row) });
         SetButtons(new Command(Lang.Say("free.show"), () => window.Work.ShowFile(row.Path)).Button(), new Command(Lang.Say("free.again"), () => window.Next(row.Path)).Button());
     }
@@ -129,7 +129,7 @@ internal sealed class WhyPanel : SidePanel
     /// <summary>The library shows what will be in the file, and the person saves it.</summary>
     private void Report(StepList steps, Notice notice)
     {
-        string text = string.Join("\r\n", [Title, DateTime.Now.ToString("s"), "", .. steps.Steps.Select(step => $"{step.Title}: {step.Message.Replace("\n", ", ")}"), "", notice.Title, notice.Message]);
+        string text = string.Join("\r\n", [Title, Clock.Now.ToString("s"), "", .. steps.Steps.Select(step => $"{step.Title}: {step.Message.Replace("\n", ", ")}"), "", notice.Title, notice.Message]);
         var file = new SupportFile(window.App);
         file.Add("disk.txt", () => text);
         file.LeaveOut(Lang.Say("why.path"), row.Path);

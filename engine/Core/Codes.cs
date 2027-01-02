@@ -68,6 +68,8 @@ public enum End { Done, Stopped, Refused, Unknown }
 public sealed record Result(End End, string Code = "", string Detail = "", IReadOnlyDictionary<string, string>? Facts = null, Guid? Unfinished = null, bool Lost = false)
 {
     public SavedDisk? Disk { get; init; }
+    /// <summary>The disk on which a finished copy stays although its work was undone.</summary>
+    public SavedDisk? CopyOn { get; init; }
     public string? Folder { get; init; }
     public Guid? Distribution { get; init; }
     /// <summary>The disk comes back by itself when WSL really starts.</summary>

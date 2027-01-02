@@ -7,6 +7,9 @@ namespace WslDisks.App;
 /// <remarks>Place asks where a disk without a choice belongs, Choose takes another Linux for one whose Linux is gone, Free goes on until Windows has the file back, Keep makes one stay that something else connected, and Restart ends WSL, which alone lets go of a disk whose drive was away.</remarks>
 public enum Do { None, Connect, Disconnect, Show, GoOn, PutBack, Repair, Find, Place, Choose, Free, Keep, Restart }
 
+/// <summary>Whether what the list says is still sure: the newest look answered, one runs now, or none answers.</summary>
+public enum Sight { Sure, Looking, Silent }
+
 /// <summary>One disk in the words of the list. A list redraws only the rows whose record changed.</summary>
 public sealed record Row(string Path, string Title, string Place, Tone Tone, string Linux, string LinuxDetail, string Away, string AwayDetail, bool IsAway, string Free, Do Next, JobState? Now = null)
 {
@@ -14,6 +17,8 @@ public sealed record Row(string Path, string Title, string Place, Tone Tone, str
     /// <summary>What a search finds in the list: everything that the row says, and the words of its filters.</summary>
     public string[] Texts => [Title, Path, Linux, LinuxDetail];
     public bool IsConnected { get; init; }
+    /// <summary>The disk was free at the last look, and nobody knows whether it still is.</summary>
+    public bool IsDoubted { get; init; }
     /// <summary>One line for each disk. What the second line says comes with the pointer and the keyboard.</summary>
     public bool IsCompact { get; init; }
     public string? Hint => IsCompact ? string.Join("\n", new[] { Place, LinuxDetail }.Where(words => words.Length > 0)) : null;
@@ -27,7 +32,21 @@ public static class Rows
     public static string Title(SavedDisk disk) => disk.Title is { Length: > 0 } title ? title : System.IO.Path.GetFileNameWithoutExtension(disk.Path);
 
     /// <param name="to">For each disk that moves now, where its files go.</param>
-    public static Row[] Of(Seen seen, IReadOnlyDictionary<string, string> to) => [.. seen.Overview.Disks.Select(view => Moving(Of(view, seen), seen, to))];
+    public static Row[] Of(Seen seen, IReadOnlyDictionary<string, string> to, Sight sight = Sight.Sure) => [.. seen.Overview.Disks.Select(view => Doubted(Moving(Of(view, seen), seen, to), sight))];
+
+    /// <summary>A terminal can connect a disk at any moment. So "yes" stands only while the app knows it, because somebody pulls the drive out after it.</summary>
+    private static Row Doubted(Row row, Sight sight) => sight == Sight.Sure || row.Away != Lang.Say("away.yes") && row.Away != Lang.Say("away.file") ? row
+        : row with { IsDoubted = true, Away = Lang.Say(sight == Sight.Looking ? "away.looking" : "away.unknown"), AwayDetail = sight == Sight.Looking ? "" : Lang.Say("away.silent") };
+
+    /// <summary>Another disk on the same drive that keeps the drive here: one that is connected, or else one of which nobody knows it. A file that is missing holds nothing.</summary>
+    public static DiskView? Beside(Seen seen, string path)
+    {
+        var others = seen.Overview.Disks.Where(view => view.Disk.Path != path && view.Disk.Path[..2].Equals(path[..2], StringComparison.OrdinalIgnoreCase)).ToArray();
+        return others.FirstOrDefault(view => view.File.InUse == true) ?? others.FirstOrDefault(IsSilent);
+    }
+
+    /// <summary>Nobody can say whether something holds its file.</summary>
+    public static bool IsSilent(DiskView view) => view.File.InUse is null && view.State is not (State.FileMissing or State.DriveMissing);
 
     /// <summary>Both disks of a running move stay as they are until it ends, whatever Linux says about them meanwhile.</summary>
     private static Row Moving(Row row, Seen seen, IReadOnlyDictionary<string, string> to)
@@ -189,11 +208,11 @@ public static class Rows
             case State.Off or State.CutOff:
                 bool isCut = view.State == State.CutOff;
                 // Two disks can be on one drive. Then the file is free, but the drive is not.
-                var other = view.Room is { IsRemovable: true } ? seen.Overview.Disks.FirstOrDefault(one => one != view && one.Disk.Path[..2].Equals(path[..2], StringComparison.OrdinalIgnoreCase) && one.File.InUse == true) : null;
+                var other = view.Room is { IsRemovable: true } ? Beside(seen, path) : null;
                 return row with
                 {
                     Tone = view.NotBack is null && !isCut ? row.Tone : Tone.Caution, Linux = Lang.Say(isCut ? "row.cutOff" : "row.off"), LinuxDetail = isCut ? Lang.Say("row.cutOffWhy") : view.NotBack is not null ? Lang.Say("row.notBack") : Saved(view) is { } saved ? Lang.Say("row.saved", saved) : Lang.Say("row.noPlace"), IsAway = true, Next = isCut ? Do.Restart : view.Home.IsMade ? Do.Connect : Do.Place, Away = Lang.Say(other is null ? "away.yes" : "away.file"),
-                    AwayDetail = other is not null ? Lang.Say("away.drive", path[..2], Title(other.Disk)) : view.Room is { IsRemovable: true } ? Lang.Say("away.eject", path[..2]) : Lang.Say("away.nothing")
+                    AwayDetail = other is not null ? Lang.Say(IsSilent(other) ? "away.driveSilent" : "away.drive", path[..2], Title(other.Disk)) : view.Room is { IsRemovable: true } ? Lang.Say("away.eject", path[..2]) : Lang.Say("away.nothing")
                 };
             case State.DriveMissing:
                 return row with { Tone = Tone.Caution, Linux = Lang.Say("row.missing"), LinuxDetail = Lang.Say("row.drive", path[..2]), Away = Lang.Say("away.gone"), AwayDetail = Lang.Say("away.back", path[..2]) };  // It is there again with its drive. A backup is for a drive that is lost, and stands in the menu.
@@ -252,7 +271,11 @@ public static class Rows
             return (Verdict.NeedsYou, Lang.Say("answer.full", full.Disk.Path[..2], Lang.Size(full.Room!.Free), Title(full.Disk)), Do.Show, full.Disk.Path);
         var gone = disks.Where(view => view.State == State.DriveMissing).ToArray();
         if (gone.Length > 0)
-            return (Verdict.NeedsYou, gone.Length == 1 ? Lang.Say("answer.gone", gone[0].Disk.Path[..2], Title(gone[0].Disk)) : Lang.Say("answer.goneTwo", gone[0].Disk.Path[..2], Title(gone[0].Disk), Title(gone[1].Disk)), Do.None, "");
+        {
+            string names = Names([.. gone.Select(view => Title(view.Disk))]);
+            string[] drives = [.. gone.Select(view => view.Disk.Path[..2].ToUpperInvariant()).Distinct()];
+            return (Verdict.NeedsYou, drives.Length > 1 ? Lang.Say("answer.goneDrives", Names(drives), names) : Lang.Say(gone.Length == 1 ? "answer.gone" : "answer.goneTwo", drives[0], names), Do.None, "");
+        }
         string[] others = [.. disks.Where(view => view.State is State.Held or State.OpenInWindows or State.Twin or State.NotAllowed or State.Unusable or State.Unknown).Select(view => Title(view.Disk))];
         if (others.Length > 0) return (Verdict.NeedsYou, Lang.Count("answer.other", others.Length, Names(others)), Do.None, "");
         if (disks.FirstOrDefault(view => view.State == State.Closed) is { } closed) return (Verdict.NeedsYou, Lang.Say("answer.closed", Title(closed.Disk), Linux(closed)), Do.None, "");

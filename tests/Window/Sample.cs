@@ -77,6 +77,14 @@ internal sealed partial class Sample : IDiskWork
 
     public Sample WithoutPrograms() { holders.Clear(); return this; }
     public Sample WithoutDrive(string drive) { for (int i = 0; i < disks.Count; i++) if (disks[i].Drive == drive) disks[i] = disks[i] with { Missing = true }; return this; }
+    /// <summary>A terminal connects it, and the app hears nothing of it.</summary>
+    public void ConnectOutside(string name) => Set(disks.First(disk => disk.Name == name).Path, disk => disk with { Connected = true });
+    /// <summary>Nothing is connected on the drive E.</summary>
+    public Sample WithFreeDrive() { disks[1] = disks[1] with { Connected = false }; return this; }
+    /// <summary>A third disk on the drive E, of which nobody can say whether something holds it.</summary>
+    public Sample WithSilentDisk() { disks.Add(new("music", "E", "/music", 200 * GB, 80 * GB, 120 * GB, false, External: true, Is: State.Unknown, Code: Codes.InUse)); return WithFreeDrive(); }
+    /// <summary>The copy of a stopped move had finished, so it stays when the move is undone.</summary>
+    public bool IsCopied { get; init; }
     public Sample WithEmptyDisk() { disks.Add(new("scratch", "D", "/scratch", 200 * GB, 200 * GB, GB / 4, false)); return this; }
     public Sample Stopped()
     {
@@ -139,10 +147,14 @@ internal sealed partial class Sample : IDiskWork
     public bool IsSlow { get; init; }
     /// <summary>The next look sees everything as it is now, and its answer comes only when this ends.</summary>
     public Task? Held { get; set; }
+    /// <summary>Only the first look gets an answer.</summary>
+    public bool AnswersOnce { get; init; }
+    public int Looked { get; private set; }
     public async Task<Seen> Look(CancellationToken cancel = default)
     {
         var (now, late) = (Now(), Held);
         Held = null;
+        if (Looked++ > 0 && AnswersOnce) await new TaskCompletionSource().Task;
         if (late is not null) await late;
         return await now;
     }
@@ -238,6 +250,8 @@ internal sealed partial class Sample : IDiskWork
     private static readonly Result Nobody = new(End.Refused, Codes.NoLinux);
     /// <summary>One disk that nobody has chosen a place for yet.</summary>
     public Sample WithoutChoice() { disks[2] = disks[2] with { Folder = "", Choice = new(), Last = null }; return this; }
+    /// <summary>The person chose earlier that the disk returns after a restart.</summary>
+    public Sample WithRestart() { disks[2] = disks[2] with { Returns = true }; return this; }
     /// <summary>The disk is somewhere else for one time, and its own place stays saved.</summary>
     public Sample Once() { holders.Clear(); disks[0] = disks[0] with { Folder = "/projects-test", IsOnce = true, Choice = new(Ubuntu.Id, "/projects"), Last = Began.AddHours(1) }; return this; }
     /// <summary>Something else connected a disk of the list.</summary>
@@ -421,7 +435,7 @@ internal sealed partial class Sample : IDiskWork
         foreach (string step in steps)
         {
             progress?.Invoke(new(step));
-            try { await Hold(HoldAt == 0, cancel); }
+            try { await Hold(HoldAt == 0 || HoldAt == .3 && step == steps[^1], cancel); }  // At the first step or at the last one.
             catch (OperationCanceledException) { return new(End.Stopped, Codes.Cancelled); }
             if (Fails is not { } fault || fault.Step != step) continue;
             Fails = null;
@@ -795,7 +809,7 @@ internal sealed partial class Sample : IDiskWork
         return new(End.Done);
     }
 
-    public Task<Result> Undo(Guid work, Action<Progress>? progress = null) { if (Ended(work, false) is { } half) return half; Set(open!.Path, disk => disk with { Connected = true }); open = null; return Task.FromResult(new Result(End.Done)); }
+    public Task<Result> Undo(Guid work, Action<Progress>? progress = null) { if (Ended(work, false) is { } half) return half; Set(open!.Path, disk => disk with { Connected = true }); string? to = open.To; open = null; return Task.FromResult(new Result(End.Done) { CopyOn = IsCopied ? View(One(to!)).Disk : null }); }
 
     public Task<Leftovers> OldNames(CancellationToken cancel = default) => Task.FromResult(new Leftovers(old, SilentLinux));
     public Task<OldName> OldName(Distribution linux, string folder, CancellationToken cancel = default) => Task.FromResult(new OldName(linux, disks.Any(disk => disk.Connected && disk.Folder == folder)

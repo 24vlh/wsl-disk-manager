@@ -30,5 +30,7 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Tests" />
+    <!-- The help names the exact build of the library. The library itself knows only three numbers of it. -->
+    <AssemblyMetadata Include="JsyDesktop" Value="$(JsyDesktop)" />
   </ItemGroup>
 </Project>

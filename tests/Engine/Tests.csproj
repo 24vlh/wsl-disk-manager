@@ -16,6 +16,7 @@
     <Compile Include="../../app/EngineWork.cs" Link="Window/EngineWork.cs" />
     <Compile Include="../../app/Asking.cs" Link="Window/Asking.cs" />
     <Compile Include="../../app/Release.cs" Link="Window/Release.cs" />
+    <Compile Include="../../app/Clock.cs" Link="Window/Clock.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../engine/Core/Core.csproj" />

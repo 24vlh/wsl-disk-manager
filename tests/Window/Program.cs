@@ -25,6 +25,10 @@ internal static partial class Tests
         ("disks-loading", () => new Sample { IsSlow = true }, _ => { }),
         ("disks-many", () => new Sample().WithMany(), _ => { }),
         ("disks-attention", () => new Sample().WithBackups("photos").WithoutDrive("E"), _ => { }),
+        ("disks-looking", () => new Sample { AnswersOnce = true }.WithFreeDrive(), screen => Back(screen)),
+        ("disks-no-answer", () => new Sample { AnswersOnce = true }.WithFreeDrive(), screen => Chosen(Back(screen, 100), 2)),
+        ("disks-drive-unclear", () => new Sample().WithSilentDisk(), screen => Chosen(screen, 2)),
+        ("disks-three-away", () => new Sample().WithSilentDisk().WithoutDrive("E"), _ => { }),
         ("disks-rare", () => new Sample().WithRareStates(), screen => { }),
         ("disks-full", () => new Sample().NearlyFull(), screen => { }),
         ("work-stopped", () => new Sample().Halfway(Kind.Backup), screen => Row(screen, 0, "Go on…").Wait(300)),
@@ -44,6 +48,7 @@ internal static partial class Tests
         ("moved", () => new Sample().WithEmptyDisk().WithoutPrograms(), screen => Choose(Move(screen), "scratch").Push("Move everything").Wait(1200)),
         ("delete-old", () => new Sample().WithEmptyDisk().WithoutPrograms(), screen => Choose(Move(screen), "scratch").Push("Move everything").Wait(1200).Push("Switch to it").Wait(900).Push("Delete the old disk…").Wait(300)),
         ("move-stopped", () => new Sample().WithEmptyDisk().Stopped(), screen => Row(screen, 0, "Go on…").Wait(300)),
+        ("move-undone-copy", () => new Sample { IsCopied = true }.WithEmptyDisk().Stopped(), screen => Row(screen, 0, "Go on…").Wait(300).Push("Undo the move").Wait(500)),
         ("move-failed", () => new Sample { Fails = ("files", "hostspace") }.WithEmptyDisk().WithoutPrograms(), screen => Choose(Move(screen), "photos").Push("Move everything").Wait(1200)),
         ("old-names", () => new(), screen => screen.Push("Show the names").Wait(300)),
         ("old-names-ticked", () => new(), screen => { screen.Push("Show the names").Wait(300); screen.All<CheckBox>().First(box => box.IsEnabled).IsChecked = true; screen.Wait(); }),
@@ -155,18 +160,37 @@ internal static partial class Tests
     /// </summary>
     private static Screen Passed(Screen screen)
     {
-        static System.Reflection.FieldInfo Field(object owner, string name) => owner.GetType().GetField(name, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance) ?? throw new MissingFieldException(owner.GetType().Name, name);
-        const long time = 214_000, whole = 43L << 30;
-        var job = screen.All<JobView>().Single().Job;
-        long from = Environment.TickCount64 - time;
-        Field(job, "began").SetValue(job, from);
-        Field(job.Steps[1], "began").SetValue(job.Steps[1], from);
+        const long whole = 43L << 30;
+        var job = Aged(screen, 214_000);
+        long from = (long)Field(job, "began").GetValue(job)!;
         object pace = Field(job, "pace").GetValue(job)!;
         foreach (string name in new[] { "first", "time" }) Field(pace, name).SetValue(pace, from);
         foreach (string name in new[] { "speed", "start", "last" }) Field(pace, name).SetValue(pace, 0d);
         job.Report(whole * .61, whole);
         return screen.Wait(400);
     }
+
+    /// <summary>The running job and its running step began so many milliseconds ago. Otherwise a picture would show how busy the PC was.</summary>
+    private static Job Aged(Screen screen, long time)
+    {
+        var job = screen.All<JobView>().Single().Job;
+        long from = Environment.TickCount64 - time;
+        Field(job, "began").SetValue(job, from);
+        foreach (var step in job.Steps.Where(step => step.State == StepState.Running)) Field(step, "began").SetValue(step, from);
+        return job;
+    }
+    private static System.Reflection.FieldInfo Field(object owner, string name) => owner.GetType().GetField(name, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance) ?? throw new MissingFieldException(owner.GetType().Name, name);
+
+    /// <summary>The person comes back to the window. Otherwise the app looks by itself only in the tests about it, so no picture depends on the time.</summary>
+    private static readonly MainWindow.Looks Still = new(TimeSpan.FromHours(1), TimeSpan.FromHours(1), TimeSpan.FromSeconds(10));
+    private static Screen Back(Screen screen, int patience = 10_000)
+    {
+        MainWindow.Pauses = Still with { Least = TimeSpan.Zero, Patience = TimeSpan.FromMilliseconds(patience) };
+        try { ToFront(screen.Window); }
+        finally { MainWindow.Pauses = Still; }
+        return screen.Wait(400);
+    }
+    private static void ToFront(Window window) => typeof(Window).GetMethod("OnActivated", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(window, [EventArgs.Empty]);
 
     /// <summary>Press the button in a row of the list.</summary>
     private static void Restart(Screen screen) => Row(screen, 2, "Connect").Wait(500).Push("Restart WSL…").Wait(300).Push("Restart WSL").Wait(900);
@@ -205,6 +229,7 @@ internal static partial class Tests
     [STAThread]
     private static int Main(string[] arguments)
     {
+        MainWindow.Pauses = Still;
         // Otherwise a "…" comes out in the old alphabet of the computer.
         Console.OutputEncoding = System.Text.Encoding.UTF8;
         var place = Directory.CreateTempSubdirectory();
@@ -250,6 +275,8 @@ internal static partial class Tests
                     return Window(pc());
                 }, (colours, text) => (started.Look, started.TextSize) = (colours, text)).Add(picture, screen =>
                 {
+                    // A narrow window is as low as a small screen. Its menu needs the room as well.
+                    if (!isLow && size != Sizes.Wide && InTall.Contains(name)) screen.Window.Height = 960;
                     double high = screen.Window.Height;
                     if (isLow) (screen.Window.Height, Opened[^1].Eyes.IsFromTheEnd) = (InView.Low, true);
                     screen.Wait(150);
@@ -288,6 +315,8 @@ internal static partial class Tests
             {
                 int[] share = part is [var one, ..] ? [.. one.Split('/').Select(int.Parse)] : [1, 1];
                 Directory.CreateDirectory(folder);
+                // The morning after the invented PC was started. Only the words of JSY Desktop for a day, such as "today", still follow the real one.
+                Clock.Fixed = new(2026, 12, 25, 10, 24, 0);
                 var wanted = Enumerable.Range(0, Screens.Length).Where(number => part.Length < 2 || part[1] is "all" or "review" || part[1].Split(',').Contains(Screens[number].Name)).ToArray();
                 var all = (from number in wanted
                            from language in Lang.Known
@@ -656,6 +685,113 @@ internal static partial class Tests
                         Check(state == State.Unknown || row.Linux != Lang.Say("row.unknown"), $"{state} says that nobody knows, but the engine does.");
                         Check(Rows.Answer(seen, new Dictionary<string, string>(), "").Answer != Verdict.Yes, $"{state} is in order, says the first line.");
                     }
+                }),
+                ("A disk that a terminal connects is not called free when the person comes back", () =>
+                {
+                    var pc = new Sample().WithFreeDrive();
+                    using var window = new TestWindow(Window(pc));
+                    Ready(window, 3);
+                    Says(window, "Yes, eject E: in Windows first", "The free disk is not called free");
+                    pc.ConnectOutside("photos");
+                    pc.ConnectOutside("archive");
+                    int looked = pc.Looked;
+                    ToFront(window.Window);
+                    Equal(looked, pc.Looked, "It looks again right after the last look");
+                    var late = new TaskCompletionSource();
+                    pc.Held = late.Task;
+                    Back(window.Steps);
+                    Says(window, "Looking", "Nothing says that the app looks");
+                    SaysNot(window, "Yes, eject", "It calls a disk free that it did not look at");
+                    late.SetResult();
+                    Until(window, () => window.Steps.All<ListBoxItem>().Count(row => Parts<TextBlock>(row).Any(text => text.Text.StartsWith("Disconnect first"))) == 2, () => "The list does not show what the terminal did: " + Shown(window));
+                }),
+                ("While the window only stands there it looks by itself", () =>
+                {
+                    MainWindow.Pauses = Still with { Least = TimeSpan.Zero, Every = TimeSpan.FromMilliseconds(300) };
+                    try
+                    {
+                        var pc = new Sample().WithFreeDrive();
+                        using var window = new TestWindow(Window(pc));
+                        Ready(window, 3);
+                        pc.ConnectOutside("photos");
+                        Says(window, "Its file, yes, drive E: not yet: photos is connected", "It still says that the drive is free");
+                        window.Window.WindowState = WindowState.Minimized;
+                        window.Wait(TimeSpan.FromMilliseconds(400));
+                        int looked = pc.Looked;
+                        window.Wait(TimeSpan.FromMilliseconds(900));
+                        Equal(looked, pc.Looked, "It looks although nobody can see it");
+                    }
+                    finally { MainWindow.Pauses = Still; }
+                }),
+                ("Without an answer no disk is called free, and the next answer says it again", () =>
+                {
+                    var pc = new Sample().WithFreeDrive();
+                    using var window = new TestWindow(Window(pc));
+                    Ready(window, 3);
+                    var never = new TaskCompletionSource();
+                    pc.Held = never.Task;
+                    Back(window.Steps, 200);
+                    Says(window, "Can't tell yet, there is no answer", "It does not say that it does not know");
+                    SaysNot(window, "Yes, eject", "It calls a disk free without an answer");
+                    SaysNot(window, "Everything is in order", "The first line calls all well without an answer");
+                    Chosen(window.Steps, 2);
+                    Says(window, "The app can't tell at the moment whether archive is free. Don't unplug drive E: yet.", "The panel says something else than the row");
+                    SaysNot(window, "No other disk on E:", "The panel calls the drive free");
+                    window.Steps.Window.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(window.Window)!, 0, Key.F5) { RoutedEvent = Keyboard.KeyDownEvent });
+                    Says(window, "Yes, eject E: in Windows first", "The next answer changes nothing");
+                    never.SetResult();
+                }),
+                ("A disk that gives no answer keeps its drive from being called free", () =>
+                {
+                    using var window = new TestWindow(Window(new Sample().WithSilentDisk()));
+                    Ready(window, 4);
+                    Says(window, "Its file, yes, drive E: not yet: music is unclear", "The row calls the drive free");
+                    Chosen(window.Steps, 2);
+                    Says(window, "music is on drive E: too, and the app can't tell whether it is connected.", "The panel does not name the disk");
+                    SaysNot(window, "No other disk on E:", "The panel calls the drive free");
+                }),
+                ("Every missing disk counts, and every drive that is away has its name", () =>
+                {
+                    using (var window = new TestWindow(Window(new Sample().WithSilentDisk().WithoutDrive("E"))))
+                        Says(window, "Drive E: isn't plugged in, so photos, archive and 1 more are missing.", "One of the three is left out");
+                    using (var window = new TestWindow(Window(new Sample().WithoutDrive("E").WithoutDrive("D"))))
+                        Says(window, "The drives D: and E: aren't plugged in, so projects, photos and 1 more are missing.", "One of the drives is left out");
+                }),
+                ("Undoing a move says when a finished copy stays, and says nothing when none does", () =>
+                {
+                    foreach (bool isCopied in new[] { true, false })
+                    {
+                        using var window = new TestWindow(Window(new Sample { IsCopied = isCopied }.WithEmptyDisk().Stopped()));
+                        Ready(window, 4);
+                        Row(window.Steps, 0, "Go on…").Wait(300);
+                        window.Invoke("Undo the move");
+                        Until(window, () => !Shown(window).Contains("stopped halfway"), () => "The move is still open: " + Shown(window));
+                        window.Wait(TimeSpan.FromMilliseconds(200));
+                        Equal(isCopied, Shown(window).Contains("The copy had already finished, so it stays on scratch."), "What stays is said wrongly");
+                    }
+                }),
+                ("The list shows the end of stopped work before the panel calls it finished", () =>
+                {
+                    var pc = new Sample().Halfway(Kind.Backup);
+                    using var window = new TestWindow(Window(pc));
+                    Ready(window, 3);
+                    window.Invoke("Go on…");
+                    Says(window, "finishes it.", "Nobody says what helps");
+                    var late = new TaskCompletionSource();
+                    pc.Held = late.Task;
+                    window.Steps.Press("Go on");
+                    window.Wait(TimeSpan.FromMilliseconds(500));
+                    SaysNot(window, "It is finished.", "The panel is ahead of the list");
+                    late.SetResult();
+                    Until(window, () => Shown(window).Contains("It is finished."), () => "It did not end: " + Shown(window));
+                    SaysNot(window, "opped halfway", "The list still calls it stopped");
+                }),
+                ("The help names the exact build of the library", () =>
+                {
+                    using var window = new TestWindow(Window(new Sample()));
+                    var app = ((MainWindow)window.Window).App;
+                    string text = About.Add(new HelpSubjects(app.Options.From), app).Text(About.Subject)!;
+                    Check(System.Text.RegularExpressions.Regex.IsMatch(text, @"JSY Desktop \| \d+\.\d+\.\d+(-rc\.\d+)?\.build\.\d+ "), "The build is not named: " + text);
                 }),
                 ("The first line names the disks that cannot be used, not only one of them", () =>
                 {

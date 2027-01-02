@@ -34,9 +34,13 @@ internal sealed class StoppedPanel : SidePanel
 
     private async Task Follow(Func<Action<Progress>, Task<Result>> work, string done)
     {
+        string? stays = null;
         var job = new Job(row.Title, async (job, _) =>
         {
             var result = await work(progress => { if (progress.Total > 0) job.Report(progress.Done, progress.Total); });
+            stays = MainWindow.Stays(result);
+            // The list hears of it before the panel says the end. Otherwise "It is finished" stands beside "Stopped halfway".
+            await Task.WhenAny(await window.Dispatcher.InvokeAsync(window.Refresh), Task.Delay(MainWindow.Pauses.Patience));
             if (!result.Ok) throw Problem.In(job, result);
         }) { Records = [row.Path], DoneWords = Lang.Say(done, row.Title), CanRetry = false };
         var words = new Stack(new JobView(job));
@@ -44,8 +48,8 @@ internal sealed class StoppedPanel : SidePanel
         SetCommands();
         window.Jobs.Start(job);
         await job.Ended;
-        await window.Refresh();
         Status = null;
+        if (stays is not null) words.Children.Add(new Notice { Outcome = Outcome.Information, Message = stays });
         if (job.State != JobState.Done && window.Open(row) is { } left) Offer(words, left);
         if (job.State != JobState.Done || done != "half.done" || window.View(row.Path) is not { } view) return;
         // The work is over. Whether the disk is well is another question, and only the disk itself answers it.
