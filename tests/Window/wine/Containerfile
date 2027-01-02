@@ -1,9 +1,14 @@
 # Windows programs without Windows: Wine with a screen in memory. The checks of the window run in it, without network and without rights.
 FROM registry.fedoraproject.org/fedora:43
 RUN dnf -y -q install --setopt=install_weak_deps=False wine-core.x86_64 wine-common xorg-x11-server-Xvfb mesa-dri-drivers mesa-libGL mesa-libEGL dejavu-sans-fonts liberation-sans-fonts procps-ng && dnf clean all
+RUN dnf -y -q install --setopt=install_weak_deps=False liberation-mono-fonts python3-fonttools && dnf clean all
+COPY fonts.py /fonts.py
+# The list of fonts notices a new folder only by the second in which it came. On a fast computer that is the second of the fonts before, and then Wine never sees these. So the list is made anew.
+RUN mkdir -p /usr/share/fonts/windows && python3 -I /fonts.py /usr/share/fonts/windows && fc-cache -f
 RUN mkdir /work
 ENV HOME=/work WINEDEBUG=-all DISPLAY=:9 WINEDLLOVERRIDES=winemenubuilder.exe=d XDG_RUNTIME_DIR=/work
 # The first start of Wine takes a minute, so it is part of the image. WPF draws without a graphics card.
 RUN (Xvfb :9 -screen 0 1600x1000x24 -nolisten tcp >/dev/null 2>&1 &) ; sleep 1; WINEDLLOVERRIDES="mscoree,mshtml=;winemenubuilder.exe=d" wineboot -i >/dev/null 2>&1; \
-    wine reg add 'HKCU\Software\Microsoft\Avalon.Graphics' /v DisableHWAcceleration /t REG_DWORD /d 1 /f; wineserver -w; cd /tmp && rm -f .X9-lock
+    wine reg add 'HKCU\Software\Microsoft\Avalon.Graphics' /v DisableHWAcceleration /t REG_DWORD /d 1 /f; wineserver -w; rm -f /tmp/.X9-lock; \
+    for font in "Segoe UI" Consolas; do grep -aqF "\"$font (TrueType)\"" /work/.wine/system.reg || { echo "Wine does not know the font $font, and without it WPF ends the program."; exit 1; }; done
 COPY run.sh /run.sh

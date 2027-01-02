@@ -117,7 +117,7 @@ class Work:
         """Many small shares, a few at a time: a share that hangs ends alone, and the others still tell what they found."""
         wine, room = at/'tests/Window/wine', []
         # The name says what the image was made from, so a changed one is never mistaken for the one before.
-        image = 'localhost/wsl-disk-manager-wine:' + sha256(b''.join((wine/name).read_bytes() for name in ('Containerfile', 'run.sh'))).hexdigest()[:12]
+        image = 'localhost/wsl-disk-manager-wine:' + sha256(b''.join((wine/name).read_bytes() for name in ('Containerfile', 'fonts.py', 'run.sh'))).hexdigest()[:12]
         if subprocess.run(['podman', 'image', 'exists', image]).returncode:
             self.run('podman', 'build', '-q', '-t', image, wine, at=at, quiet=True)
         self.fresh(feed)

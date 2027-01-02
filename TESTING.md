@@ -104,6 +104,10 @@ A script has five minutes. A long part therefore stops before that and goes on i
 
 With `program.zip`, the ZIP that a person downloads, the turn `real` also tests the package: how fast it starts and rests, a folder with a space in its name and one that cannot be written to. `m03` starts it as an ordinary account and lists every file that is written. With `before.zip`, an earlier version, it then takes over a copy of its `Data`. `m04` moves the folder to the other drive, replaces `App` and the program while `Data` stays, and moves the folder again after a disk was disconnected.
 
+`m05` to `m09` make an automatic backup with the program from the ZIP. It is closed, the clock of the machine moves to the next full hour, and Windows starts it. The same again a day later. Then the plan goes, and WSL gets limits for memory, processors and swap.
+
+**Without WSL.** The turns install WSL themselves, so this way is gone by hand before a release: start the program from the ZIP in a Windows without WSL, with the rights of an administrator, because no program sees the question of Windows. Press **Install WSL and Ubuntu**, restart Windows when the app says so, press **Install Ubuntu** in the app that Windows has opened again, and answer the questions of Ubuntu. The list of disks has to be ready then. Once more without these rights and without an answer to the question of Windows: after two minutes the app has to say that nothing was installed.
+
 A correction needs no new machine. `KEEP=1` leaves the machine on and reserved at the end. `ON=b` with a letter that was not used yet goes on in it with the newest `app.zip` and `lab.zip`, `STEPS` names the parts. The packages are unpacked first in every turn. The step `clean` then attaches the second drive and removes the disks and the Linux of the turn before from both drives. Without it the next turn finds old files with the names that it wants to use.
 
 A screen in `tests/Window/Program.cs` names its buttons in English. `Speech.cs` finds the same button in Romanian and waits until it is there, so a new screen needs nothing more.

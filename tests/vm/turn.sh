@@ -26,6 +26,8 @@ order() {
   for try in 1 2 3 4 5; do answer=$("$CVM" "$@"); code=$?; [[ "$answer" == *service_busy* ]] || break; sleep 2; done
   echo "$answer" | tail -c 500; [ $code = 0 ] && [[ "$answer" == *'"ok":true'* ]]
 }
+# What the machine is now, without the line of those who wait for it. Our own place there says "mine" too.
+state() { local said; said=$("$CVM" status); echo "${said%%\"waiting\":*}"; }
 stop() { say "STOPPED: $*. The VM is still reserved. VM: $CVM_VM. Look at its status first."; exit 1; }
 # Every script writes its text first. When there is none after an unclear answer, Windows was too busy to begin, as after a new start, and a second try repeats nothing.
 step() {
@@ -43,7 +45,7 @@ desktop() {
   local try
   for try in $(seq 60); do
     order desktop-check && return
-    [[ "$("$CVM" status)" != *'"state":"Off"'*'"mine":true'* ]] || order start
+    [[ "$(state)" != *'"state":"Off"'*'"mine":true'* ]] || order start
     sleep 5
   done
   stop 'the desktop is not ready'
@@ -53,20 +55,20 @@ off() {
   local try said
   order shutdown && return
   for try in $(seq 80); do
-    said=$("$CVM" status)
+    said=$(state)
     [[ "$said" != *'"state":"Off"'* ]] || { [[ "$said" != *'"pending":"shutdown"'* ]] || order reconcile; return; }
     [[ "$said" != *'"ok":true'* || "$said" == *'"pending":"shutdown"'* ]] || break
     sleep 15
   done
   stop shutdown
 }
-give() { [ -z "${KEEP:-}" ] || { say 'done, and the VM stays ours'; exit; }; off; [[ "$("$CVM" status)" == *'"state":"Off"'* ]] || stop 'the VM is not off'; order release || stop release; order status; say done; exit; }
+give() { [ -z "${KEEP:-}" ] || { say 'done, and the VM stays ours'; exit; }; off; [[ "$(state)" == *'"state":"Off"'* ]] || stop 'the VM is not off'; order release || stop release; order status; say done; exit; }
 
 # Only asking again keeps the place in the line, at least every five minutes. A VM that is ours already is used as it is, but only when it is off.
 reserve() {
   local try status
   for try in $(seq 150); do
-    status=$("$CVM" status)
+    status=$(state)
     if [[ "$status" == *'"mine":true'* ]]; then [[ "$status" == *'"state":"Off"'* ]] && return; stop 'it is ours, but it is not off'; fi
     order acquire && return
     sleep 280
@@ -83,7 +85,7 @@ main() {
   case $kind in
     window) local thirds; thirds=$(seq "$(sed -n 's/^\$thirds = //p' "$here/window.ps1")")
       steps="$(seq -s ' ' "$(sed -n 's/^\$parts = //p' "$here/window.ps1")")$(printf ' checks%s' $thirds)$(printf ' widths%s' $thirds)$(printf ' tour%s' $thirds)$(printf ' again%s' $thirds)";;
-    real) steps='w1 R w2 w3 w4 w5 w5b w6 R w8 w7 w9 w10 w11 w12 w13 N w14 w15 w16 w18 w19 w20 w21 w22 w23'; [ ! -f "$WORK/program.zip" ] || steps="m01 m02 $steps N m03 m04";;
+    real) steps='w1 R w2 w3 w4 w5 w5b w6 R w8 w7 w9 w10 w11 w12 w13 N w14 w15 w16 w18 w19 w20 w21 w22 w23'; [ ! -f "$WORK/program.zip" ] || steps="m01 m02 $steps N m03 m04 m05 m06 m07 m08 m09";;
     engine) steps='e23 e24 e01 e02 e03 e04 e05 e18 e19 e20 e21 e22 e06 e07 e08 e09 e10 e11+ e12+ e13+ e14+ e15+ e16 X e17';;
     crashes) steps='f01+ f02+ f03+ f04+ f05+ f06+ f07+ f08+ f09+ f10+';;
     helper) steps='h1 h2 h3 h4 h5+ h6 X h7 h8 X h9';;
@@ -103,7 +105,7 @@ main() {
   # An earlier version, whose data the new one has to take over.
   [[ " $steps " != *' m03 '* ]] || [ ! -f "$WORK/before.zip" ] || files+=(before.zip)
   for file in "${files[@]}"; do cp "$WORK/$file" "$MARK$file" || stop "copy $file"; done; sha256sum *.zip | tee digests.txt
-  if [ -n "$MARK" ]; then [[ "$("$CVM" status)" == *'"state":"Running"'*'"mine":true'* ]] || stop 'ON needs a VM that is ours and runs'
+  if [ -n "$MARK" ]; then [[ "$(state)" == *'"state":"Running"'*'"mine":true'* ]] || stop 'ON needs a VM that is ours and runs'
   else order restore -Discard || stop restore; order start || stop start; fi
   for file in *.ps1 *.zip; do order push -FileName "$file" || stop "push $file"; done
   desktop
@@ -139,7 +141,7 @@ main() {
       tail -1 "$MARK$name.txt" | grep -q 'ALL DONE' || say "NOT DONE $name after $way runs"; continue
     fi
     way=desktop; ! grep -q '^# exec' "$MARK$name.ps1" || way=exec
-    step $way "$name"; [[ $name != w* ]] || order pull -FileName "${MARK}real${name#w}.zip" || say "NO PICTURES $name"
+    step $way "$name"; [[ $name != w* && $name != m0[579] ]] || order pull -FileName "${MARK}real${name#w}.zip" || say "NO PICTURES $name"
   done
   give
 }
