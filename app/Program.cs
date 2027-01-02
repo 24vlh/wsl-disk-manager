@@ -14,9 +14,25 @@ public static class Program
     [STAThread]
     private static int Main(string[] arguments)
     {
+        if (arguments.Contains(Hourly.Argument)) return Silent.Backups();
+        if (StartOrder.Read(arguments) is { } order)
+        {
+            if (order.IsSilent) return Silent.Run(order);
+            // The window that is open already gets it too, so a shortcut always works in the one that the person sees.
+            OrderFile.Leave(new AppData().Folder, order);
+        }
         // In another language the window is made again. The disks and what is known about them stay.
         EngineWork? work = null;
-        return AppStart.Run(Options, arguments, app => new MainWindow(app, work ??= Real(app.Data)));
+        return AppStart.Run(Options, arguments, app =>
+        {
+            if (work is null)
+            {
+                work = Real(app.Data);
+                // The person can have moved the folder of the program since, and the task of Windows has to find it.
+                _ = Task.Run(work.KeepTask);
+            }
+            return new MainWindow(app, work);
+        });
     }
 
     /// <summary>The disks of this PC, with the lists of the engine in the folder Data beside the program.</summary>
@@ -39,6 +55,6 @@ public static class Program
             if (now.IsCompact != before.IsCompact) data.Set("compact", now.IsCompact);
             if (now.HasSearch != before.HasSearch) data.Set("search", now.HasSearch);
         }
-        return new(new Engine(files, new WslDisks.Wsl(), data.Folder), files, () => EngineWork.Usual(files, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)), Read, Keep, data.Log);
+        return new(new Engine(files, new WslDisks.Wsl(), data.Folder), files, () => EngineWork.Usual(files, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)), Read, Keep, data.Log) { Program = Environment.ProcessPath, Hourly = new(new WindowsTasks(data.Folder), data.Folder), Orders = () => OrderFile.Take(data.Folder) };
     }
 }

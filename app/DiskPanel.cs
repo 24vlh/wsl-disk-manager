@@ -183,7 +183,7 @@ internal abstract class DiskPanel : SidePanel
                 steps[at].Begin();
                 panel.Dispatcher.InvokeAsync(window.Refresh);
             }
-            if (progress.Total > 0) job.Report(progress.Done, progress.Total);
+            if (progress.Total > 0) job.Report(progress.Done, progress.Total, progress.Step is "give" or "ungive" ? "files" : "bytes");
         });
         // What is left halfway waits in the row. Another try would only meet it, so its ways out are offered instead.
         if (!result.Ok && result.Unfinished is not null) job.CanRetry = false;

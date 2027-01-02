@@ -9,6 +9,12 @@ Deschide meniul unui disc și alege **Copii de siguranță**. **Copiază acum** 
 - **Fișier de disc** se restaurează repede, și fără această aplicație.
 - **Un singur fișier portabil** este un fișier ZIP cu discul și tot ce ține de el. Alege-l când copia merge pe alt PC.
 
+## Copii de siguranță fără să te gândești la ele
+
+Alege **Copii de siguranță…** în meniul unui disc, apoi **Pornește…** la **Copii de siguranță automate**. Alegi cât de des, unde și câte rămân. Windows pornește aplicația o dată pe oră, fără fereastră, iar ea face ce este la termen. Sarcina din Windows dispare când o oprești pe ultima.
+
+Dacă un program folosește discul, copia așteaptă. Altfel discul iese din Linux cât timp este copiat și revine apoi. Când ceva împiedică o copie, aplicația spune asta deasupra listei.
+
 ## Mai multe discuri deodată
 
 Bifează discurile sau alege **Copiază mai multe discuri…** în meniul paginii. Întâi sunt deconectate toate, deci copiile lor sunt din același moment. Împreună formează un set. Îl poți verifica și restaura întreg sau poți restaura un singur disc din el.

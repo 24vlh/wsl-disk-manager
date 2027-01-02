@@ -48,7 +48,7 @@ public sealed class DiskFiles : IDiskFiles
             var info = new FileInfo(path);
             file = file with { FileId = id, Length = standard.End, Allocated = standard.Allocation, Modified = info.LastWriteTimeUtc };
             file = file with { IsProtected = File.Exists(path + Beside) || File.Exists(path + ".sha256") || File.Exists(Path.Combine(Path.GetDirectoryName(path)!, "inventory.json")) };
-            if (standard.Links != 1) return file with { Fault = Codes.Linked };
+            if (!Native.IsAlone(path, standard)) return file with { Fault = Codes.Linked };
             if (OldBackup.IsZip(path))
             {
                 using var zip = File.OpenRead(path);
@@ -159,6 +159,7 @@ public sealed class DiskFiles : IDiskFiles
     public bool Rename(DiskFile file, string path) => Try(path, () =>
     {
         MakePlace(path);
+        Ways.Usual.Forget(file.Path);
         return Native.Rename(file.Path, file.FileId, path);
     });
 
@@ -170,6 +171,7 @@ public sealed class DiskFiles : IDiskFiles
 
     public void Delete(DiskFile file) => Try(file.Path, () =>
     {
+        Ways.Usual.Forget(file.Path);  // With another name the file would stay and keep its room.
         Native.Delete(file.Path, file.FileId);
         return true;
     });

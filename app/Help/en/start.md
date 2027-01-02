@@ -7,7 +7,7 @@ Each row is one disk. The second column says whether Linux uses it and where. Th
 
 Press a row to see everything about its disk. The menu at its end has the rest, for example [Move everything](move).
 
-From five disks on you can search, filter and tick several. The page menu can show the search earlier, and it can make the rows compact.
+From two disks on you can tick several, and from five on you can search and filter. The page menu can show the search earlier, and it can make the rows compact.
 
 To bring in more disks see [Bring disks into the list](find-disks).
 

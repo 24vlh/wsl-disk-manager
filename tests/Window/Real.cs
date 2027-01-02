@@ -67,6 +67,9 @@ internal sealed class Real(Func<Task, MainWindow> open, string folder, string li
             "15" => [("a Linux without Python", WithoutPython)],
             // The step in Windows says where the scripts of the project wsl are. Somebody uses them in a terminal while the app stands open.
             "16" => [("a terminal connects a disk while the app is open", Outside)],
+            "17" => [("files of another account", OfAnother), ("a disk on the drive that will go away", OnDrive)],
+            "18" => [("its drive was away, and WSL goes on", () => BackAgain(false))],
+            "19" => [("its drive was away once more, and then WSL restarts", () => BackAgain(true))],
             _ => throw new ArgumentException(part)
         };
         foreach (var (name, work) in jobs)
@@ -253,7 +256,7 @@ internal sealed class Real(Func<Task, MainWindow> open, string folder, string li
         Picture("delete the old disk");
         Press("Delete the old disk");
         Until(() => !File.Exists(Path.Combine(Disks, "music.vhdx")), "The old file is still there", 60);
-        Until(() => Rows.Length == 1, "The old disk still has a row", 20);
+        Until(() => !Rows.Any(row => row.Contains("music.vhdx") || row.Contains("music, old")), "The old disk still has a row", 20);
         Same(sum, Sum("/music"), "The files are not the same after the old disk went");
     }
 
@@ -852,7 +855,12 @@ internal sealed class Real(Func<Task, MainWindow> open, string folder, string li
         NewDisk(name);
         Press(name, "Disconnect");
         Until(() => Has("Free since"), "The disk is not free", 90);
+        // Beside a panel the small window has no room for the column that is read here.
+        ((MainWindow)test.Window).ClosePanel();
         Changes(IsYes, "The free disk is not called free");
+
+        // Whoever works in a terminal keeps Linux on. Without this it sleeps before the window looks again, and a sleeping Linux says nothing.
+        using var keeper = Process.Start(new ProcessStartInfo("wsl.exe", ["-d", linux, "--exec", "sleep", "900"]) { UseShellExecute = false, CreateNoWindow = true })!;
 
         // The window only stands there.
         Terminal("connect", file, "-Folder", place);
@@ -879,7 +887,94 @@ internal sealed class Real(Func<Task, MainWindow> open, string folder, string li
         Say($"   after {back.ElapsedMilliseconds} ms the row says: {Now()}");
         Terminal("disconnect", file);
         Changes(IsYes, "The row does not say that the disk is free at the end");
+        keeper.Kill(true);
+        Sh("pkill -f 'sleep 90[0]'; true");
         Say($"   WSL ended by itself after {Sleep()} s, with the window open");
+    }
+
+    private void OfAnother()
+    {
+        NewDisk("closed");
+        ((MainWindow)test.Window).ClosePanel();
+        Sh("cd /closed && mkdir -p deep && echo secret > deep/key && echo run > tool && ln -s deep/key link && chmod 600 deep/key && chmod 750 tool && chmod 700 deep . && chown -Rh 0:0 . && sync");
+        string Mine(string command) => Sh($"su -s /bin/sh $(getent passwd 1000 | cut -d: -f1) -c '{command}' 2>&1; true");
+        string before = Sum("/closed");
+        Check(Mine("cat /closed/deep/key").Contains("denied"), "The account can read it already");
+        ((MainWindow)test.Window).ShowDisk(((MainWindow)test.Window).Disks.Single(row => row.Title == "closed").Path);
+        Until(() => Has("Give access…"), "It does not say why nothing opens", 60);
+        Press("Give access…");
+        Picture("before the access is given");
+        Press("Give access");
+        Until(() => Has("can use every file"), "The access did not come", 90);
+        Same("secret", Mine("cat /closed/deep/key"), "The account cannot read the file");
+        Same("", Mine("echo more >> /closed/tool"), "The account cannot change the file");
+        Same("0 0", Sh("stat -c '%u %g' /closed/deep/key"), "The owner changed");
+        Sh("printf 'run\\n' > /closed/tool; sync");
+        Picture("after the access is given");
+        ((MainWindow)test.Window).ShowDisk(((MainWindow)test.Window).Disks.Single(row => row.Title == "closed").Path);
+        Press("Take it back…");
+        Press("Take it back");
+        Until(() => Has("rights it had before"), "The access did not go", 90);
+        Same(before, Sum("/closed"), "The files are not as they were");
+        Check(Mine("cat /closed/deep/key").Contains("denied"), "The account can still read it");
+        ((MainWindow)test.Window).ClosePanel();
+        Press("closed", "Disconnect");
+        Until(() => Has("Free since"), "The disk is not free", 90);
+    }
+
+    private void OnDrive()
+    {
+        ((MainWindow)test.Window).ClosePanel();
+        Press("New disk");
+        Type("Name", "lost");
+        Type("Folder on Windows for the file", drive + @"\Lost");
+        Press("Create and connect");
+        Row("lost", "Connected", drive);
+        Same("first", Sh("echo first > /lost/word; sync -f /lost; cat /lost/word"), "Linux could not write");
+    }
+
+    /// <summary>The step before this one took the drive away while Linux used the disk, and brought it back.</summary>
+    private void BackAgain(bool isLast)
+    {
+        string Keeper() => Sh("pgrep -f 'sleep 333[3]' | paste -sd,");
+        string keeper = Keeper(), word = Sh("cat /root/word");
+        string file = ((MainWindow)test.Window).Disks.Single(row => row.Title == "lost").Path;
+        Check(keeper.Length > 0, "No program keeps Linux on, so this proves nothing");
+        void IsFree() { using var open = File.Open(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None); }
+        Row("lost", "Its drive was away");
+        Picture("its drive was away");
+        Press("lost", "Connect");
+        Row("lost", "Connected");
+        Picture("it is connected again");
+        Same(word, Sh("cat /lost/word"), "The file is not the one from before");
+        Same(word + "x", Sh($"echo {word}x > /lost/word && sync -f /lost && cat /lost/word | tee /root/word"), "Linux cannot write to it");
+        Same(keeper, Keeper(), "The programs in Linux did not go on");
+        // The same disk can leave and come back as often as somebody wants.
+        for (int round = 0; round < 2; round++)
+        {
+            Press("lost", "Disconnect");
+            Until(() => Has("Free since"), "The disk is not free", 90);
+            IsFree();
+            ((MainWindow)test.Window).ClosePanel();
+            Press("lost", "Connect");
+            Row("lost", "Connected");
+            Same(word + "x", Sh("cat /lost/word"), "The file is not there any more");
+        }
+        string links = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WslDataDisks", "ways");
+        int Links() => Directory.Exists(links) ? Directory.GetDirectories(links).Length : 0;
+        Say($"   {Links()} links to the folder");
+        Same(keeper, Keeper(), "The programs in Linux did not go on");
+        if (!isLast) return;
+        _ = ((MainWindow)test.Window).RestartWsl();
+        Press("Restart WSL");
+        Until(() => Has("WSL runs again."), "WSL did not come back", 120);
+        ((MainWindow)test.Window).ClosePanel();
+        Row("lost", "Connected");
+        Same(word + "x", Sh("cat /lost/word"), "The file is not there after the restart");
+        Same(0, Links(), "A link stayed behind");
+        Press("lost", "Disconnect");
+        Until(() => Has("Free since"), "The disk is not free", 90);
+        IsFree();
     }
 
     private void WithoutPython()

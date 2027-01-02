@@ -19,6 +19,9 @@ internal abstract class CarePanel(MainWindow window, Row row) : DiskPanel(window
     /// <summary>Why nobody can stop the work any more, once it changes something. Empty when it can be stopped to its end.</summary>
     protected virtual string Finishes => "";
 
+    /// <summary>How the disk is after a stop.</summary>
+    protected virtual string Stopped => Lang.Say("care.stopped", Row.Title);
+
     /// <summary>What a finished work has to say besides its sentence, for example what a check found.</summary>
     protected virtual IEnumerable<UIElement> Found(Result result) => [];
 
@@ -49,7 +52,7 @@ internal abstract class CarePanel(MainWindow window, Row row) : DiskPanel(window
             if (Warns(result) is not { Length: > 0 } warning) return;
             job.CanRetry = false;
             job.EndAs(JobState.Partly, warning);
-        }) { Records = [Row.Path], StopWords = stop, StoppedWords = Lang.Say("care.stopped", Row.Title) };
+        }) { Records = [Row.Path], StopWords = stop, StoppedWords = Stopped };
         // The words of a warning say it all. "Partly done" above them would sound as if the work had not come to its end.
         var view = new JobView(job) { SaysState = false };
         var note = Words.Small(Lang.Say("care.goesOn"));

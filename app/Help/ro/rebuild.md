@@ -13,4 +13,4 @@ Aplicația spune deasupra listei că așteaptă discuri. Alege **Adu-le înapoi�
 
 Pe un Windows nou alege **Deschide fișiere de disc…** și lista. Aplicația găsește discurile la locurile lor vechi. Un disc mutat în altă parte se aduce cum scrie la [Adu discuri în listă](find-disks).
 
-Aplicația nu instalează și nu elimină niciodată WSL sau un Linux.
+Dacă lipsește WSL sau un Linux, aplicația îți propune în locul listei să îl instaleze. Asta se întâmplă într-o fereastră WSL și doar când apeși butonul. Aplicația nu elimină niciodată WSL sau un Linux.

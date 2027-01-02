@@ -66,6 +66,7 @@ internal sealed class DiskFacts : SidePanel
         // The disk is free, but its Linux did not start, so the folder name is still reserved there.
         if (view.Unfinished is { Kind: Kind.Disconnect, Step: "names" } open)
             body.Add(new PanelLine("folder", Lang.Say("facts.name", open.Folder ?? "", open.DistributionName ?? "Linux"), Lang.Say("facts.nameIs"), new Command(Lang.Say("facts.free"), () => window.FreeName(row, open)).Button(Look.Link)) { IsBoxed = true });
+        if (view.Linux is { Given: true }) body.Add(new PanelLine("people", Lang.Say("access.given", Rows.Linux(view)), Lang.Say("access.givenIs"), new Command(Lang.Say("access.back"), () => window.Open(new AccessPanel(window, row, false))).Button(Look.Link)) { IsBoxed = true });
         // Whoever closed the question finds it here again.
         if (window.OldFile(row) is { } old) body.Add(window.OldLine(row, old, new Cluster([.. new[] { window.WayBack(row), window.AskOld(row, old)[^1] }.OfType<Command>().Select(command => command.Button(Look.Link))])));
         body.AddRange(Begun());
@@ -84,9 +85,11 @@ internal sealed class DiskFacts : SidePanel
     private Notice? Said() => view.State switch
     {
         State.LinuxGone => new() { Outcome = Outcome.Warning, Title = view.LinuxName is { } gone ? Lang.Say("gone.notHere", gone) : Lang.Say("gone.notHereToo"), Message = Lang.Say("gone.safe", row.Title) },
-        State.Closed => new() { Outcome = Outcome.Warning, Title = Lang.Say("access.closed", Rows.Linux(view)), Message = Lang.Say("access.closedIs") },
+        State.Closed => new() { Outcome = Outcome.Warning, Title = Lang.Say("access.closed", Rows.Linux(view)), Message = Lang.Say("access.closedIs"), Action = new Command(Lang.Say("access.give"), () => window.Open(new AccessPanel(window, row, true))).Button() },
         State.Unsure => new() { Outcome = Outcome.Warning, Title = Lang.Say("access.unsure", Rows.Linux(view)), Message = Lang.Say("access.unsureIs"), Action = new Command(Lang.Say("facts.again"), Again).Button() },
-        State.ReadOnly => new() { Outcome = Outcome.Warning, Title = Lang.Say("access.read"), Message = Lang.Say("access.readIs") },
+        // Linux itself stops all writing to a disk with errors. A right would change nothing there.
+        State.ReadOnly when view.Linux is { Errors: > 0 } => new() { Outcome = Outcome.Warning, Title = Lang.Say("access.read"), Message = Lang.Say("facts.errorsIs"), Action = new Command(Lang.Say("menu.check"), () => window.Check(row)) { Off = window.CannotCopy(row) }.Button() },
+        State.ReadOnly => new() { Outcome = Outcome.Warning, Title = Lang.Say("access.read"), Message = Lang.Say("access.readIs"), Action = new Command(Lang.Say("access.give"), () => window.Open(new AccessPanel(window, row, true))).Button() },
         _ when view.NotBack is { } why => new() { Outcome = Outcome.Warning, Title = Lang.Say("notBack.title"), Message = Lang.Say("notBack.is"), Details = why },
         // Linux counts them until a repair. The disk can still work, and only a check says what they mean.
         _ when view.Linux is { Errors: > 0 and var errors } => new() { Outcome = Outcome.Warning, Title = Lang.Count("facts.errors", errors), Message = Lang.Say("facts.errorsIs"), Action = new Command(Lang.Say("menu.check"), () => window.Check(row)) { Off = window.CannotCopy(row) }.Button() },

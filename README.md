@@ -84,7 +84,7 @@ Outside this folder it writes only what WSL has to find there, and what you ask 
 
 In Linux it keeps a small program in `/usr/local/lib`, so that disks return when Linux starts, and marks its own lines in `/etc/fstab`. **Disconnect** removes the line of that disk.
 
-The app itself connects to nothing on the internet and looks for no updates. When you press **Install Python 3** or **Install the disk tools**, your Linux fetches them from its own package source.
+The app connects to nothing on the internet by itself. In **Settings** you can let it ask GitHub for a new version, once or whenever it opens. Nothing is downloaded, and GitHub hears nothing about your PC but its internet address. When you press **Install Python 3** or **Install the disk tools**, your Linux fetches them from its own package source.
 
 For a newer version, close the app, delete `App` and extract the new ZIP to the same place, so that its files replace the old ones. `Data` stays as it is. From a preview that has its DLL files beside the program, copy the folder `Data` into the new `wsl-disk-manager` before you open the app.
 

@@ -40,6 +40,7 @@ internal sealed class Finder(string drive, Action<string, int> looking, Cancella
     private bool GoesInto(ref FileSystemEntry entry)
     {
         cancel.ThrowIfCancellationRequested();
+        if (entry.FileName.Equals(Ways.FolderName, StringComparison.OrdinalIgnoreCase)) return false;  // Second names of disks that are found anyway.
         if (!isDeep && Path.TrimEndingDirectorySeparator(entry.Directory).Equals(root, StringComparison.OrdinalIgnoreCase)
             && (entry.FileName.Equals("$Recycle.Bin", StringComparison.OrdinalIgnoreCase) || entry.FileName.Equals("System Volume Information", StringComparison.OrdinalIgnoreCase))) return false;
         if (Environment.TickCount64 - Told >= 250)

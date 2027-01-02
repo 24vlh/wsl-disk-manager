@@ -74,6 +74,7 @@ answer = rest[0] switch
     "connect" => await engine.Connect(rest[1], System(rest[2]), rest[3], Has("auto") ? true : null, Tell),
     "add" => engine.Add(rest[1]),
     "disconnect" => await engine.Disconnect(rest[1], Has("stay"), Tell),
+    "share" => await engine.Share(rest[1], Has("on"), Tell),
     "auto" => await engine.SetAuto(rest[1], Has("on"), Tell),
     "move" => await engine.Move(rest[1], rest[2], Tell),
     "old" => await engine.Old(engine.Unfinished.First(work => work.Step == "old").Id, Has("delete")),
@@ -164,7 +165,11 @@ internal sealed class CutWsl(IWsl real, Action<string> act) : IWsl
 {
     public Task<Distribution[]> Distributions(CancellationToken cancel) => real.Distributions(cancel);
     public WslState State => real.State;
+    public Task<bool> Get() => real.Get();
     public bool? KeepsRunning => real.KeepsRunning;
+    public Limits? Limits => real.Limits;
+    public string SettingsFile => real.SettingsFile;
+    public void SetLimits(Limits seen, Limits wanted) { act("limit WSL"); real.SetLimits(seen, wanted); act("limited WSL"); }
     public void SetKeepsRunning(bool on) { act("keep WSL running " + on); real.SetKeepsRunning(on); act("kept WSL running"); }
     public Task<IDisposable> Gate(Action<Progress> progress, CancellationToken cancel) => real.Gate(progress, cancel);
     public async Task<ILinux> Open(Distribution target, Action<Progress> progress, CancellationToken cancel) { act("open " + target.Name); return new CutLinux(await real.Open(target, progress, cancel), act); }
@@ -183,6 +188,7 @@ internal sealed class CutLinux(ILinux real, Action<string> act) : ILinux
     public Task<string[]> MissingTools(bool again) => real.MissingTools(again);
     public Task<LinuxState> Look(IReadOnlyCollection<Guid> images) => real.Look(images);
     public Task<string> Reach(Guid image) => real.Reach(image);
+    public async Task LetGo(Guid image) { await real.LetGo(image); act("let-go"); }
     public Task Wait(Guid image) => real.Wait(image);
     public Task Ready(Guid image) => real.Ready(image);
     public Task<FolderName[]> Names(IReadOnlyCollection<string> folders) => real.Names(folders);
@@ -197,6 +203,7 @@ internal sealed class CutLinux(ILinux real, Action<string> act) : ILinux
     { act("mount " + folder); var answer = await real.Connect(image, capacity, folder, uuid, auto, path); act("mounted"); return answer; }
     public async Task<Answer> Disconnect(Guid image, long capacity) { act("unmount"); var answer = await real.Disconnect(image, capacity); act("unmounted"); return answer; }
     public async Task<Answer> Auto(Guid image, bool on, string path) { act("auto " + on); var answer = await real.Auto(image, on, path); act("auto set"); return answer; }
+    public Task<Shared> Share(DiskPart disk, bool on, Action<Progress> progress, CancellationToken cancel) { act("share"); return real.Share(disk, on, progress, cancel); }
     public Task Witness(Guid image) { act("witness"); return real.Witness(image); }
     public async Task<Health> Maintain(Guid image, long capacity, Guid? uuid, string action, Action<Progress> progress, CancellationToken cancel)
     { act(action); var health = await real.Maintain(image, capacity, uuid, action, progress, cancel); act("maintained"); return health; }

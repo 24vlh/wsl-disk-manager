@@ -17,7 +17,7 @@ internal sealed class HowPanel : SidePanel
     private readonly PlaceFields place;
     private readonly Form form;
     private readonly RadioButton keep, once;
-    private readonly CheckBox returns;
+    private readonly CheckBox returns, opens;
     private readonly TextBlock saved = Words.Small(""), programs = Words.Small("");
     /// <summary>Where programs know the disk until now. Null for one that was never connected here.</summary>
     private readonly string? before;
@@ -37,6 +37,8 @@ internal sealed class HowPanel : SidePanel
         place = new PlaceFields(window, row.Path, linux, why is null ? folder : Next(folder));
         returns = Choice.Switch(Lang.Say("new.returns"), Lang.Say("new.returnsIs"));
         returns.IsChecked = tried?.Returns ?? view.Returns ?? window.Work.Preferences.Returns;
+        opens = Choice.Switch(Lang.Say("how.opens"), Lang.Say("how.opensIs"));
+        opens.IsChecked = view.Disk.Opens;
         keep = Choice.Pick("how", Lang.Say("how.keep", row.Title), Lang.Say("how.keepIs"));
         once = Choice.Pick("how", Lang.Say("how.once"), Lang.Say("how.onceIs"));
         (keep.IsChecked, once.IsChecked) = (tried?.IsOnce != true || isShown, tried?.IsOnce == true && !isShown);
@@ -46,7 +48,7 @@ internal sealed class HowPanel : SidePanel
         UIElement[] said = taken is null ? [] : [taken, .. Files(why!, linux, folder)];
         if (taken is not null && linux is { } there) Loaded += async (_, _) => await Explain(taken, there, folder);
         // A connected disk stays where it is. There is no second place for one time.
-        UIElement[] ways = isShown ? [returns] : [Choice.With(keep, returns), once, saved];
+        UIElement[] ways = isShown ? [returns, opens] : [Choice.With(keep, new Stack(returns, opens)), once, saved];
         UIElement[] now = isShown ? [Words.Body(Lang.Say("how.now", row.Title, Lang.Say("row.where", view.Linux?.Folder ?? "", Rows.Linux(view))))] : [];
         form = new Form([.. said, .. now, place.Linux, place.Lacks, place.Folder, programs, .. ways]);
         place.In(form);
@@ -95,8 +97,16 @@ internal sealed class HowPanel : SidePanel
     private UIElement[] Files(Problem why, Guid? linux, string folder) => why.Result.Code is Codes.Occupied or Codes.FolderFiles && window.Systems.FirstOrDefault(system => system.Id == linux) is { } there
         ? [new Command(Lang.Say("old.files"), () => window.Work.ShowFolder(there.Name, folder), "openFolder").Button(Look.Link)] : [];
 
+    /// <summary>It is a wish of this app alone, so Linux hears nothing of it.</summary>
+    private async Task<Result> KeepOpens() => !IsOnce && window.View(row.Path) is { } now && now.Disk.Opens != (opens.IsChecked == true) ? await window.Work.SetOpens(row.Path, opens.IsChecked == true) : new(WslDisks.End.Done);
+
     private async Task Save()
     {
+        if (await KeepOpens() is { Ok: false } refusedToo)
+        {
+            form.Error = place.AtTheEnd(new Problem(refusedToo));
+            return;
+        }
         if (await window.Work.Choose(row.Path, Now) is { Ok: false } refused)
         {
             form.Error = place.AtTheEnd(new Problem(refused));
@@ -108,6 +118,11 @@ internal sealed class HowPanel : SidePanel
 
     private async Task Connect()
     {
+        if (await KeepOpens() is { Ok: false } refused)
+        {
+            form.Error = place.AtTheEnd(new Problem(refused));
+            return;
+        }
         // Its row says that it is connected. Whoever opened something else meanwhile keeps that.
         if (await window.Connect(row, Now, more) && more.Length > 0 && window.Panel is null) window.How(more);
     }

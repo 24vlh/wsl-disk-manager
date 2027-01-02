@@ -893,6 +893,80 @@ class Filesystems(Folders):
         self.assertIn(OTHER, subprocess.run(['dumpe2fs', '-h', self.image], capture_output=True, text=True).stdout)
 
 
+class Rights(unittest.TestCase):
+    """The right of one account more. Notes use a kind of attribute that needs no root, and the other account is only a number."""
+    def setUp(self):
+        self.space = fresh()
+        self.space.update(GIVEN='user.given', BEFORE='user.before')
+        self.place = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.place, True)
+        (self.place/'closed').mkdir()
+        for name, mode in (('closed/secret', 0o600), ('closed/tool', 0o750), ('open', 0o666), ('read', 0o644)):  # As root the change also reaches files that nobody may write.
+            (self.place/name).write_text(name)
+            os.chmod(self.place/name, mode)
+        os.chmod(self.place/'closed', 0o700)
+        (self.place/'link').symlink_to('/etc/passwd')
+        self.person = os.getuid() + 1
+
+    def run_all(self, change):
+        root = os.open(self.place, os.O_RDONLY)
+        try:
+            return self.space['everything'](root, change, 'give')
+        finally:
+            os.close(root)
+
+    def give(self):
+        return self.run_all(lambda path, info: self.space['give_right'](path, info, self.person))
+
+    def may(self, name):
+        path = self.place/name
+        rights = self.space['rights_of'](self.space['attribute'](path, self.space['RIGHTS']), os.stat(path).st_mode)
+        return rights.get((2, self.person), 0) & rights.get((16, 0xffffffff), 7)
+
+    def test_every_file_is_given_and_goes_back_exactly(self):
+        before = tree(self.place)
+        answer = self.give()
+        self.assertEqual(answer, dict(changed=5, left=0))  # The top folder, "closed", and three files. Everybody may use "open" already.
+        self.assertEqual([self.may(name) for name in ('closed', 'closed/secret', 'closed/tool', 'read', 'open')], [7, 6, 7, 6, 0])
+        self.assertEqual(os.stat(self.place/'closed/secret').st_uid, os.getuid())
+        self.assertEqual(self.give()['changed'], 0)
+        self.assertEqual(self.run_all(self.space['take_right'])['changed'], 5)
+        self.assertEqual(tree(self.place), before)
+
+    def test_others_get_nothing_by_it(self):
+        path, other = self.place/'closed/secret', self.person + 1
+        rights = {(1, 0xffffffff): 6, (2, other): 7, (4, 0xffffffff): 6, (16, 0xffffffff): 4, (32, 0xffffffff): 0}
+        os.setxattr(path, self.space['RIGHTS'], self.space['packed'](rights))
+        before = tree(self.place)
+        self.give()
+        now = self.space['rights_of'](self.space['attribute'](path, self.space['RIGHTS']), 0)
+        self.assertEqual((now[2, other], now[4, 0xffffffff], now[2, self.person]), (4, 4, 6))
+        self.run_all(self.space['take_right'])
+        self.assertEqual(tree(self.place), before)
+
+    def test_what_somebody_changed_meanwhile_stays(self):
+        self.give()
+        os.chmod(self.place/'closed/secret', 0o640)
+        self.run_all(self.space['take_right'])
+        self.assertEqual(stat.S_IMODE(os.stat(self.place/'closed/secret').st_mode) & 0o707, 0o600)
+        self.assertEqual(self.may('closed/secret'), 0)
+
+    def test_a_stop_in_the_middle_goes_on_and_goes_back(self):
+        before, calls = tree(self.place), []
+
+        def some(path, info):
+            if len(calls) == 2:
+                raise self.space['Cancelled']
+            calls.append(path)
+            return self.space['give_right'](path, info, self.person)
+        with self.assertRaises(self.space['Cancelled']):
+            self.run_all(some)
+        self.give()
+        self.assertEqual(self.may('closed/secret'), 6)
+        self.run_all(self.space['take_right'])
+        self.assertEqual(tree(self.place), before)
+
+
 class Session(unittest.TestCase):
     def test_a_long_command_reports_and_can_be_stopped(self):
         space, sent = fresh(), []
@@ -978,6 +1052,44 @@ class Session(unittest.TestCase):
         space['answers'] = lambda device, size: ends.wait(60)
         self.assertEqual(dict(state='unclear'), space['reach'](IMAGE, .2))
         ends.set()
+
+    def let_go(self, state, other=None):
+        """Everything that happens when Linux shall let go of a disk of which reach says this state."""
+        space, done = fresh(), []
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder)
+        (folder/'sdb/device').mkdir(parents=True)
+        (folder/'sdb/diskseq').write_text('2\n')
+        gone, cache = folder/'sdb/device/delete', folder/'sdb/device/scsi_disk/0:0:0:5/cache_type'
+        cache.parent.mkdir(parents=True)
+        cache.write_text('write back')
+        rows = [('8:16', '/', '/data', 'ext4', True), ('8:16', '/web', '/www', 'ext4', True), *([other] if other else [])]
+        view = mock.Mock(wsl=True)
+        view.rows = lambda: list(rows)
+
+        def run(*command):
+            done.append(command)
+            rows[:] = [row for row in rows if row[2] != command[-1]]
+        view.run = run
+        space.update(BLOCKS=folder, reach=lambda image: dict(state=state), mounted=lambda number: [(view, row) for row in rows if row[0] == number],
+                     devices=lambda: [('sda', '8:0', '1', OTHER, 5)] + ([] if gone.exists() else [('sdb', '8:16', '2', IMAGE, 6)]))
+        try:
+            answer = space['REQUESTS']['let_go'](IMAGE)
+            # Otherwise Linux waits 40 seconds for the drive that is gone.
+            self.assertEqual('temporary write through' if gone.exists() else 'write back', cache.read_text())
+            return answer, done, gone.exists()
+        except space['Refusal'] as error:
+            return error.code, done, gone.exists()
+
+    def test_linux_lets_go_of_a_dead_disk_and_of_no_other(self):
+        places = [('umount', '-i', '-l', '--', '/www'), ('umount', '-i', '-l', '--', '/data')]
+        self.assertEqual(({}, places, True), self.let_go('cut-off'))
+        self.assertEqual(({}, [], False), self.let_go('detached'))
+        self.assertEqual(('connected', [], False), self.let_go('attached'))
+        self.assertEqual(('cut-off', [], False), self.let_go('unclear'))
+        # Another disk is mounted inside. It would lose its place without a word.
+        self.assertEqual(('busy', [], False), self.let_go('cut-off', ('8:32', '/', '/data/inner', 'ext4', True)))
+        self.assertEqual(({}, places, True), self.let_go('cut-off', ('8:32', '/', '/database', 'ext4', True)))
 
     def test_a_finished_change_is_never_an_error(self):
         space = fresh()

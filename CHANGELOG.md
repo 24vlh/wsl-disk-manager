@@ -4,6 +4,22 @@
 
 The second release candidate. It is not published yet.
 
+**What is new**
+
+- **Chosen disks connect when the app opens.** A switch in the form of each disk. It waits while everything is paused.
+- **A shortcut on the desktop** connects a disk, a group or several ticked disks. For scripts there is a command without a window.
+- **Connect several disks at once.** Tick them, and press **Connect** in the bar below the list.
+- **Look again** has a button above the list. F5 and the line in the menu stay.
+- **Groups.** Disks that belong together have a name, and one press connects or disconnects all of them.
+- **The folder and a terminal** of a connected disk open with one press in its row.
+- **A disk whose drive was unplugged** connects again without a restart of WSL. Your other disks and programs go on.
+- **Access to files of another account.** Your account can open and change them, their owner stays, and you can take the access back.
+- **Automatic backups,** every day, every week or every 30 days. Backups that you make yourself are never deleted.
+- **Limits of WSL:** memory, processors, swap and network in the settings. Lines that you wrote into the file yourself stay.
+- **WSL or a first Linux is missing?** The app installs it with one button, in a window of WSL.
+- **A new version** can be looked for when the app opens. This is off until you turn it on, and nothing is downloaded.
+- The empty first page says what a separate disk is good for.
+
 **What is corrected**
 
 - A row could go on saying that a disk can be taken away after a terminal had connected it again. Now the app looks again when you come back to its window, and every 30 seconds while the window can be seen. Until the answer is there, no row says "yes". When no answer comes, the app says so.

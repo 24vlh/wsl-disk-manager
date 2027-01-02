@@ -307,6 +307,7 @@ internal sealed class LinuxHelper : ILinux
     public async Task<LinuxState> Look(IReadOnlyCollection<Guid> images) => await Ask<LinuxState>(new { @do = "look", images }, 60);
     public async Task<string> Reach(Guid image) => (await Ask<Reached>(new { @do = "reach", image }, 30)).State;
     private sealed record Reached(string State);
+    public Task LetGo(Guid image) => Ask<object>(new { @do = "let_go", image }, 90);
     public Task Wait(Guid image) => Ask<Nothing>(new { @do = "wait", image }, 30);
     public Task Ready(Guid image) => Ask<Nothing>(new { @do = "ready", image }, 60);
     public Task<Answer> Flush(Guid image, Action<Progress> progress, CancellationToken cancel) => Ask<Answer>(new { @do = "flush", image }, 0, progress, cancel);
@@ -334,6 +335,7 @@ internal sealed class LinuxHelper : ILinux
         Disk<Answer>(120, "connect", Text(image), Text(capacity), folder, uuid is { } id ? Text(id) : "-", auto switch { true => "on", false => "off", null => "keep" }, path);
     public Task<Answer> Disconnect(Guid image, long capacity) => Disk<Answer>(120, "disconnect", Text(image), Text(capacity));
     public Task<Answer> Auto(Guid image, bool on, string path) => Disk<Answer>(60, "auto", Text(image), on ? "on" : "off", path);
+    public Task<Shared> Share(DiskPart disk, bool on, Action<Progress> progress, CancellationToken cancel) => Ask<Shared>(new { @do = "share", disk, on }, 0, progress, cancel);
     public Task Witness(Guid image) => Disk<Nothing>(60, "witness", Text(image));
     public Task<Health> Maintain(Guid image, long capacity, Guid? uuid, string action, Action<Progress> progress, CancellationToken cancel) =>
         Ask<Health>(new { @do = "maintain", disk = new { image, capacity, uuid }, action }, 0, progress, cancel);

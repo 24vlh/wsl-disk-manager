@@ -5,6 +5,7 @@ using Jsy.Desktop;
 using Jsy.Desktop.Testing;
 using WslDisks;
 using WslDisks.App;
+using Wsl = WslDisks.App.Wsl;
 using WslDisks.App.Tests;
 using static Jsy.Desktop.Testing.Checks;
 using static WslDisks.App.Tests.Sample;
@@ -52,8 +53,8 @@ internal static partial class Tests
         ("disks-cut-off", () => new Sample().CutOff(), _ => { }),
         ("disk-cut-off", () => new Sample().CutOff(), screen => Chosen(screen, 1)),
         ("connect-cut-off", () => new Sample().CutOff(), screen => Row(screen, 2, "Connect").Wait(500)),
-        ("restart-cut-off", () => new Sample().CutOff(), screen => Row(screen, 1, "Restart WSL…").Wait(300)),
-        ("restarted-cut-off", () => new Sample().CutOff(), screen => Row(screen, 1, "Restart WSL…").Wait(300).Push("Restart WSL").Wait(700)),
+        ("restart-cut-off", () => new Sample().CutOff(), screen => { _ = ((MainWindow)screen.Window).RestartWsl(((MainWindow)screen.Window).Disks[1]); screen.Wait(300); }),
+        ("restarted-cut-off", () => new Sample().CutOff(), screen => { _ = ((MainWindow)screen.Window).RestartWsl(((MainWindow)screen.Window).Disks[1]); screen.Wait(300); screen.Push("Restart WSL").Wait(700); }),
         ("linux-gone", () => new Sample().WithoutTheirLinux(), screen => Chosen(screen, 2)),
         ("linux-gone-choose", () => new Sample().WithoutTheirLinux(), screen => Row(screen, 2, "Choose Linux…").Wait(500)),
         ("linux-gone-unknown", () => new Sample { KnowsGone = false }.WithoutTheirLinux(), screen => Row(screen, 2, "Choose Linux…").Wait(500)),
@@ -78,6 +79,13 @@ internal static partial class Tests
         ("list-none", () => new Sample().WithMany(), screen => { screen.All<TextBox>().First().Text = "nowhere"; screen.Wait(200); }),
         ("several-backup", () => new Sample().WithMany(), screen => Several(screen.Tick(0, 1, 3), "Back up…")),
         ("several-disconnect", () => new Sample().WithMany(), screen => Several(screen.Tick(0, 1), "Disconnect")),
+        ("several-connect", () => new Sample().WithMany().WithGroup("Travel", 2, 4).WithoutChoice(), screen => Several(screen.Tick(0, 1), "Connect").Wait(1500)),
+        ("disks-ticked", () => new Sample(), screen => screen.Tick(1, 2)),
+        ("disks-groups", () => new Sample().WithMany().WithGroup("Family", 1, 4).WithGroup("Work", 0, 2, 5), _ => { }),
+        ("groups", () => new Sample().WithMany().WithGroup("Family", 1, 4).WithGroup("Work", 0, 2, 5), screen => screen.Press(Speech.Now("Groups")).Wait(300)),
+        ("group-new", () => new Sample(), screen => screen.Menu(0).Pick("Group…").Wait(300)),
+        ("group-choose", () => new Sample().WithGroup("Family", 1), screen => screen.Menu(1).Pick("Group…").Wait(300)),
+        ("shortcut", () => new Sample().WithGroup("Family", 1, 2), screen => screen.Menu(1).Pick("Make a shortcut…").Wait(300)),
         ("page-menu", () => new(), screen => PageMenu(screen)),
         ("new-disk-work", () => new Sample { HoldAt = 0 }, screen => New(screen, "music").Wait(900).Push("Create and connect").Wait(300)),
         ("backups-folder", () => new Sample().WithBackups(), screen => screen.Menu(0).Pick("Backups…").Wait(300).Push("Another folder…").Wait(300)),
@@ -149,7 +157,13 @@ internal static partial class Tests
     /// <summary>A button of the bar for the ticked disks. The rows have one with the same words.</summary>
     private static Screen Several(Screen screen, string words)
     {
-        screen.All<SelectionBar>().SelectMany(Parts<Button>).First(button => button.IsVisible && Equals(button.Content, Speech.Now(words))).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        var bar = screen.All<SelectionBar>().First(bar => bar.IsVisible);
+        if (Parts<Button>(bar).FirstOrDefault(button => button.IsVisible && Equals(button.Content, Speech.Now(words))) is { } shown) shown.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        else
+        {
+            Parts<MenuButton>(bar).First(menu => menu.IsVisible).Open();
+            screen.Wait(250).Pick(words);
+        }
         return screen.Wait(400);
     }
 
@@ -444,6 +458,108 @@ internal static partial class Tests
             More(window.Steps, "After a restart…").Press("Go on");
             Until(window, () => pc.Look().Result.Overview.Pause.Since is null && Has(window, "Pause all"), () => "It does not go on: " + Shown(window));
         }),
+        ("The limits of WSL take what was typed, refuse what this PC does not have, and say when another program was faster", () =>
+        {
+            var pc = new Sample();
+            using var window = new TestWindow(Window(pc));
+            Ready(window, 3);
+            window.Steps.Press("Settings").Wait(300).Press("Set limits…").Wait(300);
+            window.Steps.Type("Memory in GB", "64").Wait(200).Press("Save").Wait(300);
+            Says(window, "Write a whole number from 1 to 32", "It takes more memory than this PC has");
+            Equal("8GB", pc.Limits!.Memory, "A wrong number was written");
+            window.Steps.Type("Memory in GB", "12").Type("Swap in GB", "0").Press("The same network as Windows").Press("Save");
+            Until(window, () => Shown(window).Contains("Saved."), () => "It does not say that it is saved: " + Shown(window));
+            Equal(new Limits("12GB", null, "0", "mirrored"), pc.Limits, "Something else was written");
+            pc.Fails = ("limits", Codes.SettingsChanged);
+            window.Steps.Type("Memory in GB", "").Press("Save");
+            Until(window, () => Shown(window).Contains("Another program has changed the same value"), () => "The refusal is not told: " + Shown(window));
+            pc.Limits = null;
+            window.Steps.Press("Settings").Wait(300).Press("Set limits…").Wait(300);
+            Says(window, "so it changes nothing there", "It offers to change a file that it cannot read");
+            window.Steps.Press("Open the file by hand").Wait(100);
+            Equal(1, pc.Opened, "The file does not open");
+        }),
+        ("A disk that is closed for the account opens with one question, and the access goes back", () =>
+        {
+            var pc = new Sample { Protected = 2 }.WithRareStates();
+            using var window = new TestWindow(Window(pc));
+            Ready(window, 11);
+            string mail = On("D", @"Disks\mail.vhdx");
+            ((MainWindow)window.Window).ShowDisk(mail);
+            window.Wait(TimeSpan.FromMilliseconds(300));
+            window.Steps.Press("Give access…").Wait(300);
+            Says(window, "The files keep their owner", "The panel does not say what stays");
+            Equal(WslDisks.State.Closed, Seen(pc, "mail").State, "Opening the panel changed something");
+            window.Steps.Press("Give access");
+            Until(window, () => Shown(window).Contains("can use every file on mail"), () => "It does not say that it is done: " + Shown(window));
+            Says(window, "2 files stayed as they were", "What was left is not told");
+            Equal(WslDisks.State.Connected, Seen(pc, "mail").State, "The disk is still closed");
+            ((MainWindow)window.Window).ShowDisk(mail);
+            window.Wait(TimeSpan.FromMilliseconds(300));
+            window.Steps.Press("Take it back…").Wait(300).Press("Take it back");
+            Until(window, () => Shown(window).Contains("has the rights it had before"), () => "It does not say that the access is gone: " + Shown(window));
+            Equal(WslDisks.State.Closed, Seen(pc, "mail").State, "The access is still there");
+        }),
+        ("Automatic backups are turned on, changed and off, and one that fails is told at the top", () =>
+        {
+            var pc = new Sample();
+            using var window = new TestWindow(Window(pc));
+            Ready(window, 3);
+            var app = (MainWindow)window.Window;
+            app.ShowDisk(app.Disks[0].Path);
+            _ = app.Backups(app.Disks[0]);
+            Until(window, () => Shown(window).Contains("Automatic backups"), () => "The backups do not say that there are automatic ones: " + Shown(window));
+            window.Steps.Press("Turn on…").Wait(300);
+            Equal(null, pc.PlanOf("projects"), "Opening the panel turned them on");
+            window.Steps.Press("Every day").Press("Turn on");
+            Until(window, () => Shown(window).Contains("Automatic backups: Every day"), () => "It does not say that they are on: " + Shown(window));
+            Equal((1, 3), (pc.PlanOf("projects")!.Days, pc.PlanOf("projects")!.Keep), "Something else was kept");
+            window.Steps.Press("Change…").Wait(300).Press("Turn off");
+            Until(window, () => pc.PlanOf("projects") is null, () => "They stay on: " + Shown(window));
+            pc = new Sample().WithPlan(0, new(On("E", @"Backups"), 7, 3, DateTimeOffset.Now) { Code = Codes.DriveMissing, WaitsSince = DateTimeOffset.Now });
+            using var late = new TestWindow(Window(pc));
+            Until(late, () => Shown(late).Contains("The automatic backup of projects can't be made"), () => "Nobody hears of a backup that fails: " + Shown(late));
+        }),
+        ("A PC without WSL or without a Linux gets both from here", () =>
+        {
+            foreach (var (lacks, button, comes, says) in new (Wsl, string, Wsl?, string)[]
+            {
+                (Wsl.Missing, "Install WSL and Ubuntu", Wsl.NeedsRestart, "Restart Windows once"), (Wsl.TooOld, "Update WSL", Wsl.Ready, "New disk"),
+                (Wsl.NoLinux, "Install Ubuntu", Wsl.Ready, "New disk"), (Wsl.NoLinux, "Install Ubuntu", null, "ended without installing it")
+            })
+            {
+                var pc = new Sample { Wsl = lacks, Gets = comes }.Empty();
+                using var window = new TestWindow(Window(pc));
+                window.Wait(TimeSpan.FromMilliseconds(300));
+                window.Steps.Press(button).Wait(200);
+                Says(window, "The window of WSL is open", "It does not say where it goes on");
+                pc.Got.SetResult();
+                Until(window, () => Shown(window).Contains(says) && !Shown(window).Contains("The window of WSL is open"), () => $"After {lacks} it does not say {says}: {Shown(window)}");
+            }
+        }),
+        ("A new version is looked for only when the person wants it, and a start without internet says nothing", () =>
+        {
+            var pc = new Sample { Newer = "1.0.1" };
+            using (var window = new TestWindow(Window(pc)))
+            {
+                Ready(window, 3);
+                Equal(0, pc.VersionLooks, "It asked GitHub without a word of the person");
+                window.Steps.Press("Settings").Wait(300).Press("Look now").Wait(300);
+                Says(window, "Version 1.0.1 is there.", "The new version is not told");
+                window.Steps.Press("Look for a new version when the app opens").Wait(200);
+                Check(pc.Preferences.LooksForVersions, "The switch is not kept");
+            }
+            (pc.HasInternet, pc.HasBegun) = (false, false);
+            using (var window = new TestWindow(Window(pc)))
+            {
+                Ready(window, 3);
+                window.Wait(TimeSpan.FromMilliseconds(400));
+                Equal(2, pc.VersionLooks, "It does not look when the app opens");
+                SaysNot(window, "GitHub didn't answer", "A start without internet complains");
+                window.Steps.Press("Settings").Wait(300).Press("Look now").Wait(300);
+                Says(window, "GitHub didn't answer", "The person who pressed hears nothing");
+            }
+        }),
         ("The switch that keeps Linux awake shows what is true, also when it could not be changed", () =>
         {
             var pc = new Sample { Fails = ("awake", Codes.Settings) };
@@ -624,7 +740,8 @@ internal static partial class Tests
             using var window = new TestWindow(Window(new()));
             Ready(window, 3);
             window.Invoke("Settings");
-            Check(Has(window, "See new releases"), "Nothing leads to a newer version: " + Shown(window));
+            window.Steps.Press("Look now").Wait(300);
+            Check(Shown(window).Contains("You have the newest version") && Has(window, "See new releases"), "Nothing leads to the versions: " + Shown(window));
             var app = ((MainWindow)window.Window).App;
             Check(app.RemembersPlace, "It starts otherwise");
             window.Toggle("Remember the size and place of the window");
@@ -705,12 +822,12 @@ internal static partial class Tests
             window.Steps.Menu(0).Pick("Backups…").Wait(300);
             Says(window, "If the drive breaks, they are gone with the disk.", "Nobody warns");
         }),
-        ("Search, filters and ticks come with the fifth disk", () =>
+        ("The search and the filters come with the fifth disk, and ticks with the second", () =>
         {
             using (var few = new TestWindow(Window(new Sample().WithEmptyDisk())))
             {
                 Ready(few, 4);
-                Check(!few.Steps.All<CheckBox>().Any() && !few.Steps.All<TextBox>().Any(), "Four disks do not need them");
+                Check(few.Steps.All<CheckBox>().Count() == 5 && !few.Steps.All<TextBox>().Any(), "Four disks need no search, and each has its tick below the one for all");
             }
             var pc = new Sample().WithMany();
             using var window = new TestWindow(Window(pc));
@@ -734,6 +851,85 @@ internal static partial class Tests
             Says(window, "1 disk is disconnected.", "The free one stays");
             Says(window, "1 disk stayed as it was.", "The used one is not named");
             Check(Rows.IsShown(Seen(pc, "projects")) && !Rows.IsShown(Seen(pc, "photos")), "The wrong one was disconnected");
+        }),
+        ("Ticked disks are connected one after another, and one that cannot be says what helps", () =>
+        {
+            var pc = new Sample().WithMany().WithGroup("Travel", 2, 4).WithoutChoice();
+            using var window = new TestWindow(Window(pc));
+            Until(window, () => Parts<ListBoxItem>(window.Window).Count() > 4, () => "The list did not come: " + Shown(window));
+            Several(window.Steps.Tick(0, 1), "Connect");
+            Says(window, "1 disk is connected.", "The good one is not named");
+            Says(window, "1 disk stayed as it was.", "The other one is not named");
+            Check(Rows.IsShown(Seen(pc, "photos-and-videos-of-the-family")) && !Rows.IsShown(Seen(pc, "archive")), "The wrong one was connected");
+        }),
+        ("A group is made in the menu of a disk, has its heading, and one press connects it", () =>
+        {
+            var pc = new Sample();
+            using var window = new TestWindow(Window(pc));
+            Ready(window, 3);
+            Check(!Has(window, "Groups"), "There is a button for groups that nobody has");
+            window.Steps.Menu(2).Pick("Group…").Wait(300);
+            window.Steps.Press("Save").Wait(200);
+            Says(window, "Give the group a name.", "A group without a name is taken");
+            window.Steps.All<TextBox>().Last().Text = "Travel";
+            window.Steps.Press("Save");
+            Until(window, () => Has(window, "Groups"), () => "The group does not come: " + Shown(window));
+            Equal("Travel", Seen(pc, "archive").Disk.Group, "Another group was kept");
+            window.Invoke("Groups");
+            Says(window, "0 of 1 disk connected", "The panel does not count");
+            window.Steps.All<Button>().Last(button => Equals(button.Content, "Connect") && button.IsVisible).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Until(window, () => Rows.IsShown(Seen(pc, "archive")), () => "The group is not connected: " + Shown(window));
+        }),
+        ("A disk is connected when the app opens, once, and not while everything is paused", () =>
+        {
+            var pc = new Sample();
+            using (var window = new TestWindow(Window(pc)))
+            {
+                Ready(window, 3);
+                window.Steps.Menu(2).Pick("Linux, folder and restart…").Wait(400);
+                window.Toggle("Connect it when this app opens");
+                window.Steps.Press("Save").Wait(300);
+                Check(Seen(pc, "archive").Disk.Opens && !Rows.IsShown(Seen(pc, "archive")), "The choice is not kept, or it was connected at once");
+            }
+            // The same start in another language.
+            using (var window = new TestWindow(Window(pc)))
+            {
+                Ready(window, 3);
+                window.Steps.Wait(600);
+                Check(!Rows.IsShown(Seen(pc, "archive")), "A window in another language connects it");
+            }
+            pc.Paused().HasBegun = false;
+            using (var window = new TestWindow(Window(pc)))
+            {
+                Ready(window, 3);
+                window.Steps.Wait(600);
+                Check(!Rows.IsShown(Seen(pc, "archive")), "It is connected although everything is paused");
+            }
+            pc.Resumed().HasBegun = false;
+            using (var window = new TestWindow(Window(pc)))
+                Until(window, () => Rows.IsShown(Seen(pc, "archive")), () => "It is not connected at the start: " + Shown(window));
+        }),
+        ("A shortcut connects its disks in the window that is open, and a name that fits nothing connects none", () =>
+        {
+            var pc = new Sample { Order = new(["archive"], false) };
+            using var window = new TestWindow(Window(pc));
+            Until(window, () => Rows.IsShown(Seen(pc, "archive")), () => "The disk of the shortcut is not connected: " + Shown(window));
+            window.Steps.Menu(2).Pick("Make a shortcut…").Wait(300);
+            window.Steps.All<TextBox>().Last().Text = "Taken";
+            window.Steps.Press("Create the shortcut").Wait(200);
+            Says(window, "The desktop has a shortcut with this name.", "It writes over another shortcut, or says nothing");
+            window.Steps.All<TextBox>().Last().Text = "My archive";
+            window.Steps.Press("Create the shortcut").Wait(200);
+            Equal("My archive>--connect \"archive\"", pc.Shown.Last(), "The shortcut asks for something else");
+        }),
+        ("A shortcut whose disk left the list connects nothing and says so", () =>
+        {
+            var pc = new Sample { Order = new(["nobody"], false) };
+            using var window = new TestWindow(Window(pc));
+            Ready(window, 3);
+            window.Steps.Wait(600);
+            Check(!Rows.IsShown(Seen(pc, "archive")), "It connects another disk");
+            Says(window, "nobody", "It does not say what is missing");
         }),
         ("A disk that something else connected becomes one of the list, and only its own file is taken", () =>
         {
@@ -819,16 +1015,27 @@ internal static partial class Tests
             Until(window, () => Seen(pc, "archive") is { State: WslDisks.State.Connected, NotBack: null }, () => "It was not connected: " + Shown(window));
             Until(window, () => !Shown(window).Contains("didn't come back"), () => "The window still says it: " + Shown(window));
         }),
-        ("Disks whose drive was away lead to a restart of WSL, which says what is lost and brings them back", () =>
+        ("A disk whose drive was away is connected again, and WSL goes on", () =>
         {
-            var pc = new Sample { Pace = TimeSpan.FromMilliseconds(200) }.CutOff(isAll: true);
+            var pc = new Sample().CutOff(isAll: true);
             using var window = new TestWindow(Window(pc));
             Ready(window, 3);
-            Says(window, "Linux lost photos and archive while their drive was away. Restart WSL to use them again.", "The first line says that all is well");
+            Says(window, "Linux lost photos and archive while their drive was away. Connect them again to use them.", "The first line says that all is well");
+            Row(window.Steps, 1, "Connect");
+            Until(window, () => Rows.IsShown(Seen(pc, "photos")), () => "It is not back: " + Shown(window));
+            Check(!Rows.IsShown(Seen(pc, "archive")) && !Shown(window).Contains("Restart WSL"), "More happened than somebody asked for: " + Shown(window));
+        }),
+        ("When Linux keeps a disk whose drive was away, a restart of WSL helps, says what is lost and brings all back", () =>
+        {
+            var pc = new Sample { Pace = TimeSpan.FromMilliseconds(200), Keeps = true }.CutOff(isAll: true);
+            using var window = new TestWindow(Window(pc));
+            Ready(window, 3);
+            Says(window, "Linux lost photos and archive while their drive was away. Connect them again to use them.", "The first line says that all is well");
             foreach (string words in new[] { "Its drive was away", "Linux can't read it any more. Its last changes may be missing" }) Says(window, words, "The row does not say it");
             Check(!Shown(window).Contains("copy", StringComparison.OrdinalIgnoreCase), "It speaks of a copy that nobody has seen: " + Shown(window));
-            Check(!Parts<Button>(window.Window).Any(button => button.IsVisible && System.Windows.Automation.AutomationProperties.GetName(button) is "Connect · photos" or "Connect · archive"), "It offers a connection that cannot work");
-            Row(window.Steps, 1, "Restart WSL…");
+            Row(window.Steps, 1, "Connect").Wait(700);
+            Says(window, "Linux still shows this disk", "Nobody says why it does not connect");
+            window.Invoke("Restart WSL…");
             Says(window, "is closed. photos and archive come back afterwards. What Linux couldn't write to them any more is lost.", "The question does not say what is lost");
             window.Invoke("Restart WSL");
             Says(window, "Linux couldn't confirm this", "While WSL ends it looks as if everything were written");
@@ -839,17 +1046,16 @@ internal static partial class Tests
             Check(!Shown(window).Contains("Connect photos"), "It offers to connect a disk that is back");
             Check(Rows.All(["photos", "archive", "projects"]) == "photos, archive and projects", "It leaves out the name of a disk that lost something: " + Rows.All(["photos", "archive", "projects"]));
         }),
-        ("The button above the list restarts WSL for a disk whose drive was away, and one that Linux cannot judge says so first", () =>
+        ("A disk whose drive was away and that Linux cannot judge leads to a restart of WSL, and one that Linux cannot judge says so first", () =>
         {
             var pc = new Sample().CutOff();
             using var window = new TestWindow(Window(pc));
             Ready(window, 3);
-            Says(window, "Linux lost photos while its drive was away. Restart WSL to use it again.", "The first line says that all is well");
+            Says(window, "Linux lost photos while its drive was away. Connect it again to use it.", "The first line says that all is well");
             Says(window, "Linux still shows it. Connect it again, or restart WSL", "The row does not say it");
             Row(window.Steps, 2, "Connect").Wait(500);
             Says(window, "Linux still shows this disk, though nothing in Windows uses its file.", "Nobody says why it does not connect");
             Check(!Rows.IsShown(Seen(pc, "archive")), "It is connected although nobody knows what Linux shows");
-            ((MainWindow)window.Window).ClosePanel();
             window.Invoke("Restart WSL…");
             Says(window, "photos and archive come back afterwards.", "The button above the list leads somewhere else");
             window.Invoke("Restart WSL");

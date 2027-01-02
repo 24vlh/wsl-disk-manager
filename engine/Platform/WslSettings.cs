@@ -22,35 +22,52 @@ internal sealed class WslSettings(string file)
     }
 
     /// <summary>Everything else in the file stays, and the file before is kept beside it.</summary>
-    public void KeepRunning(bool on)
+    public void KeepRunning(bool on) => Write(text => Idle.Change(text, on));
+
+    /// <summary>What WSL may take of this PC. Null when the file cannot be read.</summary>
+    public Limits? Limits
+    {
+        get
+        {
+            try { return Idle.Limits(Read().Text); }
+            catch (Exception error) when (error is Refusal or IOException or UnauthorizedAccessException) { return null; }
+        }
+    }
+
+    public string File => file;
+
+    /// <summary>Only what the person changed is written. When another program changed the same value since the person saw it, nothing is.</summary>
+    public void SetLimits(Limits seen, Limits wanted) => Write(text => Idle.Change(text, seen, wanted, file));
+
+    private void Write(Func<string, string> change)
     {
         // Another program can write the file in the same moment. Then its text counts, and the change is made once more in that one.
         for (int left = 5; ; left--)
         {
             var (before, text) = Read();
-            string after = Idle.Change(text, on);
+            string after = change(text);
             if (after == text) return;
             string fresh = $"{file}.{Guid.NewGuid():N}.tmp";
             try
             {
-                File.WriteAllBytes(fresh, new UTF8Encoding(false).GetBytes(after));
+                System.IO.File.WriteAllBytes(fresh, new UTF8Encoding(false).GetBytes(after));
                 var (now, _) = Read();
                 if (now is null != before is null || now is not null && !now.AsSpan().SequenceEqual(before))
                 {
                     if (left > 1) continue;
                     throw new Refusal(Codes.Settings, "It is changed all the time.", ("file", file));
                 }
-                if (now is null) File.Move(fresh, file);
+                if (now is null) System.IO.File.Move(fresh, file);
                 else
                 {
                     // Two changes in one second: the older file is the one that the person had.
                     string kept = $"{file}.backup-{DateTime.Now:yyyyMMdd-HHmmss}";
-                    if (!File.Exists(kept)) File.Copy(file, kept);
-                    InTurn.Change(() => { if (after.Length > 0) File.Replace(fresh, file, null); else File.Delete(file); });
+                    if (!System.IO.File.Exists(kept)) System.IO.File.Copy(file, kept);
+                    InTurn.Change(() => { if (after.Length > 0) System.IO.File.Replace(fresh, file, null); else System.IO.File.Delete(file); });
                 }
                 return;
             }
-            finally { File.Delete(fresh); }
+            finally { System.IO.File.Delete(fresh); }
         }
     }
 
@@ -60,7 +77,7 @@ internal sealed class WslSettings(string file)
         if (there.LinkTarget is null && !there.Exists && !Directory.Exists(file)) return (null, "");
         // A link leads to a file that belongs to something else, for example to a collection of settings.
         if (there.LinkTarget is not null || !there.Exists) throw new Refusal(Codes.Settings, "It is a link or a folder.", ("file", file));
-        byte[] bytes = InTurn.Read(() => File.ReadAllBytes(file));
+        byte[] bytes = InTurn.Read(() => System.IO.File.ReadAllBytes(file));
         try { if (new UTF8Encoding(false, true).GetString(bytes) is var text && !text.Contains('\0')) return (bytes, text); }
         catch (DecoderFallbackException) { }
         throw new Refusal(Codes.Settings, "It is not saved as UTF-8.", ("file", file));
@@ -117,28 +134,58 @@ internal static partial class Idle
         if (IsOn(text) == on) return text;
         var lines = Lines(text);
         string end = Break().Match(text) is { Success: true } found ? found.Value : "\r\n";
-        foreach (var key in keys)
+        foreach (var key in keys) Put(lines, key, on ? "-1" : null, end);
+        return Whole(lines);
+    }
+
+    private static readonly (string Section, string Key)[] limits = [("wsl2", "memory"), ("wsl2", "processors"), ("wsl2", "swap"), ("wsl2", "networkingMode")];
+    private static string?[] Values(Limits of) => [of.Memory, of.Processors, of.Swap, of.Network];
+
+    public static Limits Limits(string text)
+    {
+        var lines = Lines(text);
+        string?[] found = [.. limits.Select(key => lines.Find(line => line.Is(key))?.Value is { Length: > 0 } value ? value : null)];
+        return new(found[0], found[1], found[2], found[3]);
+    }
+
+    public static string Change(string text, Limits seen, Limits wanted, string file)
+    {
+        string?[] now = Values(Limits(text)), before = Values(seen), after = Values(wanted);
+        int[] changed = [.. Enumerable.Range(0, limits.Length).Where(at => before[at] != after[at])];
+        Refusal.Unless(changed.All(at => now[at] == before[at] || now[at] == after[at]), Codes.SettingsChanged, facts: ("file", file));
+        if (changed.All(at => now[at] == after[at])) return text;
+        var lines = Lines(text);
+        string end = Break().Match(text) is { Success: true } found ? found.Value : "\r\n";
+        foreach (int at in changed) Put(lines, limits[at], after[at], end);
+        return Whole(lines);
+    }
+
+    /// <summary>One key gets this value, or goes. WSL reads the first line with a key, so no second one stays behind it.</summary>
+    private static void Put(List<Line> lines, (string Section, string Key) key, string? value, string end)
+    {
+        var old = lines.FindAll(line => line.Is(key));
+        if (value is null) foreach (var line in old) Drop(lines, line);
+        else if (old.Count > 0)
         {
-            var old = lines.FindAll(line => line.Is(key));
-            if (!on) foreach (var line in old) Drop(lines, line);
-            else if (old.Count > 0)
-            {
-                old[0].Text = Value().Replace(old[0].Text, "${1}-1${3}${4}");
-                lines.RemoveAll(line => line != old[0] && line.Is(key));
-            }
-            else
-            {
-                int at = lines.FindIndex(line => line.IsHead && line.In(key.Section));
-                if (at < 0)
-                {
-                    if (lines.Count > 0) lines[^1].End(end);
-                    at = lines.Count;
-                    lines.Add(new($"[{key.Section}]{end}", key.Section, true));
-                }
-                lines[at].End(end);
-                lines.Insert(at + 1, new($"{key.Key}=-1{end}", key.Section, false, key.Key, "-1"));
-            }
+            old[0].Text = Value().Replace(old[0].Text, part => part.Groups[1].Value + value + part.Groups[3].Value + part.Groups[4].Value);
+            lines.RemoveAll(line => line != old[0] && line.Is(key));
         }
+        else
+        {
+            int at = lines.FindIndex(line => line.IsHead && line.In(key.Section));
+            if (at < 0)
+            {
+                if (lines.Count > 0) lines[^1].End(end);
+                at = lines.Count;
+                lines.Add(new($"[{key.Section}]{end}", key.Section, true));
+            }
+            lines[at].End(end);
+            lines.Insert(at + 1, new($"{key.Key}={value}{end}", key.Section, false, key.Key, value));
+        }
+    }
+
+    private static string Whole(List<Line> lines)
+    {
         string result = string.Concat(lines.Select(line => line.Text));
         return string.IsNullOrWhiteSpace(result.TrimStart('\uFEFF')) ? "" : result;
     }

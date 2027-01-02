@@ -74,7 +74,7 @@ public sealed partial class Engine
 
     /// <param name="stem">The beginning of the file name. Null takes the one of the disk file.</param>
     /// <param name="isHeld">The disk only leaves Linux. Its copy waits for Continue, until the other disks of the set have left too.</param>
-    private Task<Result> Backup(string path, string folder, bool isPortable, Next next, Guid? distribution, BackupSet? set, bool isHeld, Action<Progress>? progress, CancellationToken cancel, string? stem = null)
+    private Task<Result> Backup(string path, string folder, bool isPortable, Next next, Guid? distribution, BackupSet? set, bool isHeld, Action<Progress>? progress, CancellationToken cancel, string? stem = null, bool isPlanned = false)
     {
         string name = $"{stem ?? Path.GetFileNameWithoutExtension(Rules.File(path))}-{DateTime.Now:yyyyMMdd-HHmmss}", form = isPortable ? Rules.Zip : ".vhdx";
         // Two backups of a small disk can begin within one second.
@@ -88,7 +88,7 @@ public sealed partial class Engine
             return new(Guid.NewGuid(), Kind.Backup, "check", DateTimeOffset.UtcNow, saved.Image, path, file.Capacity)
             {
                 FileId = saved.FileId, Uuid = saved.Uuid, Distribution = (saved.Connected ? saved.DistributionId : null) ?? distribution ?? saved.DistributionId, Folder = saved.Mount,
-                Connect = saved.Connected || file.InUse == true, To = to, Next = next, Set = set, IsHeld = isHeld
+                Connect = saved.Connected || file.InUse == true, To = to, Next = next, Set = set, IsHeld = isHeld, IsPlanned = isPlanned
             };
         }, Backup, progress, cancel);
     }

@@ -218,10 +218,33 @@ public sealed partial class Engine
         foreach (var view in (await Look(cancel)).Disks.Where(view => view is { Returns: true, Linux: not { IsConnected: true } }))
         {
             if (cancel.IsCancellationRequested) break;
-            var choice = view.Home;
-            ends.Add((view.Disk, choice.IsMade ? await Connect(view.Disk.Path, choice.Distribution!.Value, choice.Folder!, progress: progress, cancel: cancel, isMoved: true) : new(End.Refused, Codes.NoChoice)));
+            ends.Add((view.Disk, await ConnectAtHome(view, progress, cancel)));
         }
         return new([.. ends]);
+    }
+
+    private Task<Result> ConnectAtHome(DiskView view, Action<Progress>? progress = null, CancellationToken cancel = default) => view.Home.IsMade
+        ? Connect(view.Disk.Path, view.Home.Distribution!.Value, view.Home.Folder!, progress: progress, cancel: cancel, isMoved: true) : Task.FromResult(new Result(End.Refused, Codes.NoChoice));
+
+    /// <summary>Connects these disks at their saved places, one after another, and starts their Linux for it. One that fails does not stop the next. One that is connected already counts as done and nothing happens to it.</summary>
+    public async Task<Returned> ConnectThese(Func<SavedDisk, bool> chosen)
+    {
+        List<(SavedDisk, Result)> ends = [];
+        foreach (var disk in data.Disks.Where(chosen))
+        {
+            // A disk before it can have started the Linux that brings this one back. So each is looked at right before its turn.
+            if ((await Look()).Disks.FirstOrDefault(view => Rules.Paths.Equals(view.Disk.Path, disk.Path)) is not { } now) continue;
+            ends.Add((now.Disk, now.Linux is { IsConnected: true } there ? new(End.Done) { Disk = now.Disk, Folder = there.Folder, Distribution = now.Distribution?.Id } : await ConnectAtHome(now)));
+        }
+        return new([.. ends]);
+    }
+
+    /// <summary>Whether it is connected when somebody opens the app.</summary>
+    public void SetOpens(string path, bool on)
+    {
+        using var held = data.Hold(path) ?? throw new Refusal(Codes.Working, facts: ("path", path));
+        var saved = data.Disk(path) ?? throw new Refusal(Codes.FileMissing, facts: ("path", path));
+        data.Save(saved with { Opens = on });
     }
 
     /// <summary>Starts one Linux because the person asked for it. It brings its disks back then, and the next look says which.</summary>
@@ -243,12 +266,37 @@ public sealed partial class Engine
         data.Save(saved with { BackupFolder = folder });
     }
 
+    /// <summary>The disks that belong together share a name. Null takes this one out of its group.</summary>
+    public void SetGroup(string path, string? name)
+    {
+        using var held = data.Hold(path) ?? throw new Refusal(Codes.Working, facts: ("path", path));
+        var saved = data.Disk(path) ?? throw new Refusal(Codes.FileMissing, facts: ("path", path));
+        data.Save(saved with { Group = string.IsNullOrWhiteSpace(name) ? null : name.Trim() });
+    }
+
     /// <summary>Whether WSL keeps running while nothing uses it. Null when nobody can say it.</summary>
     public bool? KeepsRunning => wsl.KeepsRunning;
     /// <summary>There is one such setting for the whole PC. It counts from the next start of WSL.</summary>
     public Task<Result> SetKeepsRunning(bool on) => Away(() =>
     {
         try { wsl.SetKeepsRunning(on); return Task.FromResult(new Result(End.Done)); }
+        catch (Exception error) { return Task.FromResult(Result.Of(error, false)); }
+    });
+
+    /// <summary>Installs what this PC lacks for its first disk. Afterwards a look says how far it came.</summary>
+    public Task<Result> GetWsl() => Away(async () =>
+    {
+        try { return await wsl.Get() ? new Result(End.Done) : new(End.Refused, Codes.NoWslCame); }
+        catch (Exception error) { return Result.Of(error, false); }
+    });
+
+    /// <summary>What WSL may take of this PC. Null when the file cannot be read.</summary>
+    public Limits? Limits => wsl.Limits;
+    public string SettingsFile => wsl.SettingsFile;
+    /// <summary>Only what the person changed is written, and never over what another program wrote since.</summary>
+    public Task<Result> SetLimits(Limits seen, Limits wanted) => Away(() =>
+    {
+        try { wsl.SetLimits(seen, wanted); return Task.FromResult(new Result(End.Done)); }
         catch (Exception error) { return Task.FromResult(Result.Of(error, false)); }
     });
 

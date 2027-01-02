@@ -13,4 +13,4 @@ The app says at the top of the list that disks wait. Choose **Bring them back…
 
 On a new Windows choose **Open disk files…** and the list. The app finds the disks at their old places. A disk that is somewhere else now comes in as described under [Bring disks into the list](find-disks).
 
-The app never installs or removes WSL or a Linux.
+If WSL or a Linux is missing, the app offers in place of the list to install it. That happens in a window of WSL, and only when you press the button. The app never removes WSL or a Linux.

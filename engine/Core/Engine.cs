@@ -256,7 +256,8 @@ public sealed partial class Engine
     {
         var old = data.Disks.FirstOrDefault(disk => Rules.Paths.Equals(disk.Path, work.Path)) ?? data.Disks.FirstOrDefault(disk => Rules.Paths.Equals(disk.Path, file.Path));
         return new(file.Path, file.FileId!, file.Image!.Value, file.Capacity, Rules.Paths.Equals(old?.Path, file.Path) ? old!.Companion : null, uuid ?? old?.Uuid, work.Distribution ?? old?.DistributionId, work.Folder ?? old?.Mount,
-            old?.Title ?? (work.Kind == Kind.Create ? work.Title : work.Kind == Kind.Move ? KeptName(work.Path, file.Path) : null), old?.BackupFolder, connected ? DateTimeOffset.UtcNow : old?.LastConnected, connected);
+            old?.Title ?? (work.Kind == Kind.Create ? work.Title : work.Kind == Kind.Move ? KeptName(work.Path, file.Path) : null), old?.BackupFolder, connected ? DateTimeOffset.UtcNow : old?.LastConnected, connected)
+            { Group = old?.Group, Opens = old?.Opens ?? false };
     }
 
     // Create

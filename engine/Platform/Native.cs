@@ -50,6 +50,27 @@ internal static class Native
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern bool GetVolumeNameForVolumeMountPointW(string root, [Out] char[] name, int size);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool DeviceIoControl(SafeFileHandle device, uint code, nint input, int size, [Out] byte[] data, int length, out int bytes, nint overlapped);
 
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern bool CreateHardLinkW(string name, string file, nint security);
+
+    /// <summary>Gives a file one more name on the same drive.</summary>
+    internal static void Link(string name, string file) => Check(CreateHardLinkW(Exact(name), Exact(file), 0));
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern nint OpenSCManagerW(string? computer, string? database, uint rights);
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern nint OpenServiceW(nint all, string name, uint rights);
+    [DllImport("advapi32.dll")] private static extern bool CloseServiceHandle(nint handle);
+
+    /// <summary>Only "there is no such service" counts as a no.</summary>
+    internal static bool HasService(string name)
+    {
+        nint all = OpenSCManagerW(null, null, 1);
+        if (all == 0) return true;
+        nint one = OpenServiceW(all, name, 1);
+        bool isThere = one != 0 || Marshal.GetLastWin32Error() != 1060;
+        if (one != 0) CloseServiceHandle(one);
+        CloseServiceHandle(all);
+        return isThere;
+    }
+
     internal const int MissingFile = 2, MissingFolder = 3, Denied = 5, OtherDrive = 17, Sharing = 32, Locked = 33, DiskFull = 112, FileExists = 80, AlreadyExists = 183, HandleFull = 39,
         NotReady = 21, NoSuchDevice = 433, NoMedia = 1112, NotConnected = 1167;
     private const uint OpenLink = 0x00200000, DeleteRight = 0x00010000, Attributes = 0x80, Write = 0x40000000;
@@ -129,7 +150,7 @@ internal static class Native
     {
         using var disk = OpenToChange(path);
         var (now, standard) = Identity(path);
-        Refusal.Unless(now == id && standard.Links == 1 && Image(disk) == image && Capacity(disk) == before, Codes.Changed, facts: ("path", path));
+        Refusal.Unless(now == id && IsAlone(path, standard) && Image(disk) == image && Capacity(disk) == before, Codes.Changed, facts: ("path", path));
         Refusal.Unless(!IsLoaded(disk), Codes.InUse, facts: ("path", path));
         if (capacity is { } size)
         {
@@ -176,6 +197,9 @@ internal static class Native
         Check(GetFileInformationByHandleEx(file, 18, out FileIdentity id, Marshal.SizeOf<FileIdentity>()));
         return $"{id.Volume:X16}:{id.High:X16}{id.Low:X16}";
     }
+
+    /// <summary>A file with a second name could change under somebody who knows only that one. The names that this app gave it do not count.</summary>
+    internal static bool IsAlone(string path, FileStandard standard) => standard.Links == 1 || standard.Links == 1 + Ways.Usual.Of(path).Length;
 
     private static FileStandard Standard(SafeFileHandle file)
     {

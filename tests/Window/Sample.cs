@@ -61,6 +61,7 @@ internal sealed partial class Sample : IDiskWork
     public List<string> Shown { get; } = [];
     public void ShowFile(string path) => Shown.Add(path);
     public void ShowFolder(string linux, string folder) => Shown.Add(linux + ":" + folder);
+    public void ShowTerminal(string linux, string folder) => Shown.Add(linux + ">" + folder);
 
     private static long At(int month, int day) => new DateTimeOffset(new DateTime(2026, month, day, 12, 0, 0, DateTimeKind.Local)).ToUnixTimeSeconds();
 
@@ -99,14 +100,14 @@ internal sealed partial class Sample : IDiskWork
     private DiskView View(Disk disk)
     {
         string? name = disk.Home.Distribution is not { } home ? null : systems.FirstOrDefault(system => system.Id == home)?.Name ?? (KnowsGone ? new[] { Ubuntu, Debian }.First(system => system.Id == home).Name : null);
-        return Now(disk) with { Returns = disk.Returns, Home = disk.Home, LinuxName = name, IsOnce = disk.IsOnce };
+        return Now(disk) with { Returns = disk.Returns, Plan = plans.GetValueOrDefault(disk.Path), Home = disk.Home, LinuxName = name, IsOnce = disk.IsOnce };
     }
 
     private DiskView Now(Disk disk)
     {
         var linux = systems.FirstOrDefault(system => system.Id == disk.Linux);
         bool isKnown = disk.Folder.Length > 0;
-        var saved = new SavedDisk(disk.Path, disk.Image.ToString("N"), disk.Image, disk.Capacity, null, disk.Image, isKnown ? disk.Linux : null, isKnown ? disk.Folder : null, disk.Called, LastConnected: disk.Last, Connected: disk is { Connected: true, IsForeign: false });
+        var saved = new SavedDisk(disk.Path, disk.Image.ToString("N"), disk.Image, disk.Capacity, null, disk.Image, isKnown ? disk.Linux : null, isKnown ? disk.Folder : null, disk.Called, LastConnected: disk.Last, Connected: disk is { Connected: true, IsForeign: false }) with { Group = groups.GetValueOrDefault(disk.Path), Opens = opens.Contains(disk.Path) };
         var room = new Room($@"{disk.Drive}:\Disks", (disk.Drive == "E" ? 540 : 400) * GB, (disk.Drive == "E" ? 2000 : 1000) * GB, disk.External);
         if (disk.Missing) return new(saved, new DiskFile(disk.Path, Codes.DriveMissing), State.DriveMissing, Codes.DriveMissing, Distribution: linux);
         if (disk.Lost) return new(saved, new DiskFile(disk.Path, Codes.FileMissing), State.FileMissing, Codes.FileMissing, Distribution: linux, Room: room);
@@ -115,6 +116,7 @@ internal sealed partial class Sample : IDiskWork
         if (disk.Half is { } kind)
             return new(saved, file with { InUse = disk.IsStuck }, State.Unfinished, Distribution: linux, Room: room, Unfinished: new Work(disk.Image, kind, disk.IsStuck ? "detach" : "copy", DateTimeOffset.Now, disk.Image, disk.Path, disk.Capacity) { Code = Hopeless });
         var seen = new LinuxDisk(disk.Image, "connected", disk.Folder, disk.IsForeign ? null : disk.Folder, Auto: disk is { Returns: true, IsOnce: false, IsForeign: false } && pause.Since is null, Access: disk.Broken && !stillWrites ? "read" : "write", Total: disk.Capacity, Available: disk.Free, Filesystem: "ext4", Uuid: new Guid([.. disk.Image.ToByteArray().Reverse()]).ToString(), Used: disk.Capacity - disk.Free) { Name = "/dev/sdd" };
+        seen = seen with { Given = given.ContainsKey(disk.Path) };
         if (disk.Rest is { } rest) seen = seen with { Partial = [new(rest, "projects")] };
         if (disk.Is is { } state)
         {
@@ -159,6 +161,16 @@ internal sealed partial class Sample : IDiskWork
         return await now;
     }
 
+    /// <summary>How far WSL comes when somebody asks for it. Null when it fails.</summary>
+    public Wsl? Gets { get; init; } = Wsl.NeedsRestart;
+    public TaskCompletionSource Got { get; } = new();
+    public async Task<Result> GetWsl()
+    {
+        await Got.Task;
+        Wsl = Gets ?? Wsl;
+        return Gets is null ? new(End.Refused, Codes.NoWslCame) : new(End.Done);
+    }
+
     private Task<Seen> Now() => IsSlow ? new TaskCompletionSource<Seen>().Task : Task.FromResult(new Seen(All, HasOldNames ? old.Count(name => name.Name.Removable && !name.IsLeft) : 0, Wsl) { PutAside = PutAside, Backed = backups.Where(one => disks.Any(disk => disk.Name == one.Key)).ToDictionary(one => disks.First(disk => disk.Name == one.Key).Path, one => one.Value[0].When) });
 
     public Task<Holder[]> Holders(string path, CancellationToken cancel = default) => Task.FromResult(disks.FirstOrDefault(disk => disk.Path == path) is { } disk && holders.TryGetValue(disk.Name, out var found) ? found : []);
@@ -180,7 +192,7 @@ internal sealed partial class Sample : IDiskWork
         return null;
     }
 
-    public Wsl Wsl { get; init; }
+    public Wsl Wsl { get; set; }
     /// <summary>Lists of the app that could not be read.</summary>
     public string[] PutAside { get; init; } = [];
     /// <summary>A Linux that runs and does not answer, whatever it is asked.</summary>
@@ -272,6 +284,7 @@ internal sealed partial class Sample : IDiskWork
     public int Searches { get; private set; }
     /// <summary>A Linux of the first WSL. It cannot use a disk file.</summary>
     public Sample WithOldLinux() { systems.Add(new(Guid.Parse("44444444-4444-4444-8444-444444444444"), "Ubuntu-18.04", Version: 1, Running: false)); return this; }
+    public Sample Resumed() { pause = new(); return this; }
     public Sample Paused() { pause = new(Began.AddHours(1), SilentLinux.Length > 0 ? SilentLinux : null); return this; }
     /// <summary>It should have come back after the restart, and did not.</summary>
     public Sample Late() { disks[2] = disks[2] with { Returns = true, NotBack = $"WSL could not attach {disks[2].Path}. The file is being used by another process." }; return this; }
@@ -281,6 +294,8 @@ internal sealed partial class Sample : IDiskWork
         for (int at = 1; at < 3; at++) disks[at] = disks[at] with { Connected = true, Returns = true, Is = at == 1 || isAll ? State.CutOff : State.Unknown, Code = Codes.CutOff };
         return this;
     }
+    /// <summary>Linux does not let go of a disk whose drive was away.</summary>
+    public bool Keeps { get; init; }
     /// <summary>Nothing is left of the connection from before its drive was away.</summary>
     private static Disk Whole(Disk disk) => disk.Code == Codes.CutOff ? disk with { Is = null, Code = "" } : disk;
     /// <summary>How many tries WSL still keeps the file of the next disk that is disconnected.</summary>
@@ -309,7 +324,64 @@ internal sealed partial class Sample : IDiskWork
     private bool stillWrites;
 
     public Task<Backup[]> Backups(string path, CancellationToken cancel = default) => Task.FromResult(backups.GetValueOrDefault(One(path).Name) ?? []);
-    private readonly SteadyMap<string, string> own = new();
+    private readonly SteadyMap<string, string> own = new(), groups = new();
+    private readonly HashSet<string> opens = [];
+    public Task<Result> SetOpens(string path, bool on)
+    {
+        if (on) opens.Add(path);
+        else opens.Remove(path);
+        return Task.FromResult(new Result(End.Done));
+    }
+    public string CommandLine(string words) => $"& \"{On("C", @"Apps\WSL Disk Manager\WSL Disk Manager.exe")}\" {words}";
+    public Task<bool> MakeShortcut(string name, string words)
+    {
+        if (name == "Taken") return Task.FromResult(false);
+        Shown.Add(name + ">" + words);
+        return Task.FromResult(true);
+    }
+    public bool HasBegun { get; set; }
+    /// <summary>What a shortcut asks for.</summary>
+    public StartOrder? Order { get; set; }
+    public StartOrder? Asked()
+    {
+        var order = Order;
+        Order = null;
+        return order;
+    }
+    private readonly Dictionary<string, State> given = [];
+    /// <summary>Files that Linux protects from every change.</summary>
+    public int Protected { get; init; }
+    public async Task<Result> Share(string path, bool on, Action<Progress>? progress = null, CancellationToken cancel = default)
+    {
+        for (int part = 1; part <= 10; part++)
+        {
+            progress?.Invoke(new(on ? "give" : "ungive", 4120 * part, 41200));
+            try { await Task.Delay(Pace, cancel); }
+            catch (OperationCanceledException) { return new(End.Stopped); }
+        }
+        int at = disks.FindIndex(disk => disk.Path == path);
+        if (on && disks[at].Is is { } state) (given[path], disks[at]) = (state, disks[at] with { Is = null });
+        else if (given.Remove(path, out var before)) disks[at] = disks[at] with { Is = before };
+        return new(End.Done) { Shared = new(41200, Protected) };
+    }
+    private readonly Dictionary<string, BackupPlan> plans = [];
+    public Sample WithPlan(int at, BackupPlan plan) { plans[disks[at].Path] = plan; return this; }
+    public BackupPlan? PlanOf(string name) => plans.GetValueOrDefault(disks.Find(disk => disk.Name == name)!.Path);
+    public Task<Result> SetPlan(string path, string? folder, int days, int keep)
+    {
+        if (Fails?.Step == "plan") return Task.FromResult(new Result(End.Refused, Fails.Value.Code));
+        if (folder is null) plans.Remove(path);
+        else plans[path] = (plans.GetValueOrDefault(path) ?? new(folder, days, keep, Began)) with { Folder = folder, Days = days, Keep = keep, Code = "", WaitsSince = null };
+        return Task.FromResult(new Result(End.Done));
+    }
+    public Task<Result> SetGroup(string path, string? name)
+    {
+        if (name is null) groups.Remove(path);
+        else groups[path] = name;
+        return Task.FromResult(new Result(End.Done));
+    }
+    /// <summary>Disks of the list that belong together.</summary>
+    public Sample WithGroup(string name, params int[] places) { foreach (int at in places) groups[disks[at].Path] = name; return this; }
     public string BackupsOf(string path) => own.GetValueOrDefault(path) ?? Preferences.Backups;
     public Task<Result> SetBackupsOf(string path, string? folder)
     {
@@ -638,7 +710,9 @@ internal sealed partial class Sample : IDiskWork
         await Task.Delay(Pace, cancel);
         var disk = One(path);
         if (disk.Missing) return new(End.Refused, Codes.DriveMissing);
-        if (disk.Code == Codes.CutOff) return new(End.Refused, Codes.CutOff);
+        if (disk.Code == Codes.CutOff && (disk.Is != State.CutOff || Keeps)) return new(End.Refused, Codes.CutOff);
+        if (disk.Code == Codes.CutOff) Set(path, Whole);
+        disk = One(path);
         if (place is null && !disk.Home.IsMade) return new(End.Refused, Codes.NoChoice);
         var (linux, folder) = place is null ? (disk.Home.Distribution!.Value, disk.Home.Folder!) : (place.Linux, place.Folder);
         if (systems.All(system => system.Id != linux)) return new(End.Refused, Codes.NoLinux);
@@ -681,6 +755,27 @@ internal sealed partial class Sample : IDiskWork
     {
         if (await Steps(null, default, "awake") is { } bad) return bad;
         KeepsRunning = on;
+        return new(End.Done);
+    }
+
+    public Limits? Limits { get; set; } = new("8GB");
+    public string SettingsFile => On("C", @"Users\me\.wslconfig");
+    public (int Memory, int Processors) Pc => (32, 16);
+    public int Opened;
+    public void OpenSettings() => Opened++;
+    /// <summary>What GitHub says: a version, nothing newer, or no answer at all.</summary>
+    public string? Newer;
+    public bool HasInternet = true;
+    public int VersionLooks;
+    public Task<string?> NewerVersion(string mine, CancellationToken cancel)
+    {
+        VersionLooks++;
+        return HasInternet ? Task.FromResult(Newer) : Task.FromException<string?>(new System.Net.Http.HttpRequestException("no internet"));
+    }
+    public async Task<Result> SetLimits(Limits seen, Limits wanted)
+    {
+        if (await Steps(null, default, "limits") is { } bad) return bad;
+        Limits = wanted;
         return new(End.Done);
     }
 

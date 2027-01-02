@@ -49,7 +49,13 @@ public sealed record Volume(string Type, Guid? Uuid = null, string? Label = null
 /// <param name="Connected">Linux keeps a rule for this disk. Whether it is mounted now is always asked in Linux.</param>
 public sealed record SavedDisk(string Path, string FileId, Guid Image, long Capacity, Guid? Companion, Guid? Uuid, Guid? DistributionId = null, string? Mount = null,
     string? Title = null, string? BackupFolder = null, DateTimeOffset? LastConnected = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Connected = false);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Connected = false)
+{
+    /// <summary>The name that it shares with disks that belong together. The case of the letters makes no other group.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Group { get; init; }
+    /// <summary>It is connected when somebody opens the app. Coming back after a restart is another wish, and Linux keeps that one.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool Opens { get; init; }
+}
 
 /// <param name="File">The disk of this Linux itself. The engine never touches it.</param>
 /// <param name="Running">Null when WSL did not answer.</param>
@@ -60,17 +66,20 @@ public enum WslState
     Ready,
     Missing,
     /// <summary>Only the old WSL that came with Windows. It cannot connect a disk file.</summary>
-    TooOld
+    TooOld,
+    /// <summary>It was installed, and Windows puts its own part in only while it restarts.</summary>
+    NeedsRestart
 }
 
 /// <summary>What one distribution says about a disk. State is connected, attached, detached or unknown.</summary>
 /// <param name="Rule">The folder of the line that this tool wrote. It mounts the disk again after WSL was idle.</param>
 /// <param name="Access">write, read, none or unknown, for the default account.</param>
 /// <param name="Problem">What Linux noted when it could not bring the disk back at its start.</param>
+/// <param name="Given">The app gave an account of this Linux the right to use every file on it.</param>
 /// <param name="Errors">How many errors Linux found on it while it was used. They count until a repair.</param>
 public sealed record LinuxDisk(Guid Image, string State, string? Folder = null, string? Rule = null, string? Uuid = null, string? Label = null, string? Filesystem = null,
     bool Auto = false, string? Problem = null, string? Access = null, long Capacity = 0, long? Total = null, long? Used = null, long? Available = null,
-    OpenCopy[]? Partial = null, long Errors = 0)
+    OpenCopy[]? Partial = null, long Errors = 0, bool Given = false)
 {
     // What Linux says when somebody asks whether it still reaches the disk. Its drive went away, or it cannot tell. A folder may still show the disk.
     public const string CutOff = "cut-off", Unclear = "unclear";

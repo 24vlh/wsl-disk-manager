@@ -201,7 +201,7 @@ def look(images=()):
         if disk and item['state'] == 'connected':
             folder = next((row[2] for row in table if row[:2] == (disk[1], '/')), item['folders'][0])
             item.update(json.loads(b''.join(as_user(USER, lambda out: out.write(json.dumps(
-                access(folder, raw(disk[1]), writable.get((disk[1], folder)))).encode())))), folder=folder, partial=unfinished(folder))
+                access(folder, raw(disk[1]), writable.get((disk[1], folder)))).encode())))), folder=folder, partial=unfinished(folder), given=given(folder) is not None)
             item.update(contents(folder, raw(disk[1]), item['name']))
     # All Linux systems run in one small PC, so this is when WSL started, and not only this one.
     began = next((int(line.split()[1]) for line in told(PROC/'stat').splitlines() if line.startswith('btime ')), None)
@@ -1432,6 +1432,136 @@ def renew(disk, uuid):
     return {}
 
 
+# A disk whose files belong to another account
+
+# The right of one account more, beside the rights that are there. Owner, group and everybody else keep theirs. Two notes make it possible to take it
+# back: one on the top folder with the account, and one on each file with the rights that it had before.
+GIVEN, BEFORE, RIGHTS = 'trusted.wsl-disk-given', 'trusted.wsl-disk-before', 'system.posix_acl_access'
+OWNER, PERSON, TEAM, OTHERS_TEAM, MOST, REST, NOBODY = 1, 2, 4, 8, 16, 32, 0xffffffff
+
+
+def attribute(path, name):
+    try:
+        return os.getxattr(path, name, follow_symlinks=False)
+    except OSError as error:
+        if error.errno in (errno.ENODATA, errno.EOPNOTSUPP):
+            return b''
+        raise
+
+
+def rights_of(data, mode):
+    """Every right as tag and number with its bits. Without a list of its own the three groups of the mode are all there is."""
+    if not data:
+        return {(OWNER, NOBODY): mode >> 6 & 7, (TEAM, NOBODY): mode >> 3 & 7, (REST, NOBODY): mode & 7}
+    require(struct.unpack_from('<I', data)[0] == 2 and len(data) % 8 == 4, 'rights')
+    return {(tag, number): bits for tag, bits, number in struct.iter_unpack('<HHI', data[4:])}
+
+
+def packed(rights):
+    return struct.pack('<I', 2) + b''.join(struct.pack('<HHI', tag, bits, number) for (tag, number), bits in sorted(rights.items()))
+
+
+def with_right(rights, person, bits):
+    """One person more. What the others could not do because of the limit of the list they cannot do afterwards either."""
+    most = rights.get((MOST, NOBODY), 7)
+    new = {key: value & most if key[0] in (PERSON, TEAM, OTHERS_TEAM) else value for key, value in rights.items()}
+    new[PERSON, person] = new.get((PERSON, person), 0) | bits
+    new[MOST, NOBODY] = 0
+    for key, value in new.items():
+        if key[0] in (PERSON, TEAM, OTHERS_TEAM):
+            new[MOST, NOBODY] |= value
+    return new
+
+
+def without_right(rights, person):
+    left = {key: value for key, value in rights.items() if key != (PERSON, person)}
+    if not any(key[0] in (PERSON, OTHERS_TEAM) for key in left):
+        # Nobody else has a right of their own, so the three groups of the mode say everything again.
+        left[TEAM, NOBODY] &= left.pop((MOST, NOBODY), 7)
+    return left
+
+
+def give_right(path, info, person):
+    """Returns whether something changed."""
+    want = 7 if stat.S_ISDIR(info.st_mode) or info.st_mode & 0o111 else 6
+    now = attribute(path, RIGHTS)
+    rights = rights_of(now, info.st_mode)
+    most = rights.get((MOST, NOBODY), 7)
+    if info.st_uid == person or rights.get((PERSON, person), 0) & most & want == want:
+        return False
+    if (PERSON, person) not in rights and all(rights[key] & want == want for key in ((TEAM, NOBODY), (REST, NOBODY))) and most & want == want:
+        return False  # Everybody may use it already.
+    if not attribute(path, BEFORE):
+        os.setxattr(path, BEFORE, struct.pack('<II', person, info.st_mode) + now, follow_symlinks=False)
+    os.setxattr(path, RIGHTS, packed(with_right(rights, person, want)), follow_symlinks=False)
+    return True
+
+
+def take_right(path, info):
+    """Exactly as it was before, or only without this person when somebody has changed the rights since."""
+    note = attribute(path, BEFORE)
+    if not note:
+        return False
+    person, mode = struct.unpack_from('<II', note)
+    earlier = rights_of(note[8:], mode)
+    want = 7 if stat.S_ISDIR(mode) or mode & 0o111 else 6
+    now = rights_of(attribute(path, RIGHTS), info.st_mode)
+    os.setxattr(path, RIGHTS, packed(earlier if now == with_right(earlier, person, want) else without_right(now, person)), follow_symlinks=False)
+    os.removexattr(path, BEFORE, follow_symlinks=False)
+    return True
+
+
+def everything(root, change, stage):
+    """Calls change for every file and folder of this filesystem. Returns how many changed and how many refused."""
+    size, device = os.fstatvfs(root), os.fstat(root).st_dev
+    total, done, changed, left = size.f_files - size.f_ffree, 0, 0, 0
+
+    def one(path, info):
+        nonlocal done, changed, left
+        done += 1
+        report(stage, done, total)
+        try:
+            changed += change(path, info)
+        except PermissionError:
+            left += 1  # A file that Linux protects from every change.
+
+    for _, folders, files, handle in os.fwalk('.', dir_fd=root, follow_symlinks=False):
+        for name in files:
+            info = os.stat(name, dir_fd=handle, follow_symlinks=False)
+            if stat.S_ISREG(info.st_mode) and info.st_dev == device:
+                one(f'/proc/self/fd/{handle}/{name}', info)
+        info = os.fstat(handle)
+        if info.st_dev != device:
+            folders.clear()
+            continue
+        one(f'/proc/self/fd/{handle}/.', info)
+    return dict(changed=changed, left=left)
+
+
+def given(folder):
+    """The account that got the right, or None."""
+    with contextlib.suppress(OSError, ValueError):
+        return int(attribute(folder, GIVEN)) or None
+
+
+def share(disk, on):
+    """Lets the default account read and change every file, or takes that back. A stop leaves a part, and the same call goes on."""
+    with mounted_at(disk, True) as folder:
+        root = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            if on:
+                before = given(folder)
+                require(before in (None, USER.pw_uid), 'rights', 'Another account got this right. Take that back first.')
+                os.setxattr(folder, GIVEN, str(USER.pw_uid).encode())
+                return everything(root, lambda path, info: give_right(path, info, USER.pw_uid), 'give')
+            answer = everything(root, take_right, 'ungive')
+            if attribute(folder, GIVEN):
+                os.removexattr(folder, GIVEN)
+            return answer
+        finally:
+            os.close(root)
+
+
 # Looking into a disk, and files that leave it for Windows
 
 LISTED = 20000
@@ -1750,9 +1880,38 @@ def missing():
                              'fstrim', 'tune2fs'))
 
 
-REQUESTS = dict(look=look, missing=missing, disk=disk, reach=reach, wait=lambda image: wait_for(identifier(image)) or {}, ready=ready, guard=guard, holders=kept_by, end=end, podman=end_podman, flush=write_out,
+def let_go(image, seconds=20):
+    """Linux lets go of a disk whose drive went away. What it had not written there is lost since then, and this loses nothing more.
+
+    It asks once more right before, because a disk that can be read belongs to somebody. Another disk that is mounted below it would leave too, so that is a refusal."""
+    state = reach(image)['state']
+    if state == 'detached':
+        return {}
+    require(state == 'cut-off', 'cut-off' if state == 'unclear' else 'connected', 'Linux can still read this disk.')
+    [(name, number, sequence, _, _)] = [found for found in devices() if found[3] == identifier(image)]
+    places = mounted(number)
+    for view, row in places:
+        require(not any(other[0] != number and other[2].startswith(row[2].rstrip('/') + '/') for other in view.rows()), 'busy', f'Something else is mounted below {row[2]}.')
+    for view, row in reversed(places):
+        view.run('umount', '-i', '-l', '--', row[2])  # A copy that an account made for itself can refuse. Nothing is behind it any more either.
+    require(not any(view.wsl for view, _ in mounted(number)), 'busy', 'Linux could not take the folder away.')
+    device = BLOCKS/name
+    require((device/'diskseq').read_text().strip() == sequence, 'identity')
+    # Linux would first write out the cache of the disk, and wait 40 seconds for a drive that is not there. "temporary" changes only what Linux believes, and sends the disk nothing.
+    for cache in (device/'device/scsi_disk').glob('*/cache_type'):
+        with contextlib.suppress(OSError):
+            cache.write_text('temporary write through')
+    (device/'device/delete').write_text('1')
+    limit = time.monotonic() + seconds
+    while any(found[3] == identifier(image) for found in devices()):
+        require(time.monotonic() < limit, 'timeout', 'Linux did not let go of the disk.')
+        time.sleep(.1)
+    return {}
+
+
+REQUESTS = dict(let_go=let_go, look=look, missing=missing, disk=disk, reach=reach, wait=lambda image: wait_for(identifier(image)) or {}, ready=ready, guard=guard, holders=kept_by, end=end, podman=end_podman, flush=write_out,
                 maintain=maintain, renew=renew, transfer=transfer, drop=drop, close=close, parts=parts, empty=empty, list=listing, count=count, take=take, clashes=clashes,
-                since=since, trial=trial, refresh=refresh, meets=meets, receive=receive)
+                since=since, trial=trial, refresh=refresh, meets=meets, receive=receive, share=share)
 
 
 def serve():

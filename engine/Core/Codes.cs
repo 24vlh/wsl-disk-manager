@@ -15,12 +15,14 @@ public static class Codes
         /// <summary>Linux still shows the disk, although nothing uses its file.</summary>
         CutOff = "cut-off";
     // Linux and WSL
-    public const string NoLinux = "no-linux", NoChoice = "no-choice", Settings = "wsl-settings", Start = "start", Python = "python", Tools = "tools", Stopped = "stopped", NotStopped = "not-stopped", Timeout = "timeout", Attach = "attach", Detach = "detach",
+    public const string NoLinux = "no-linux", NoChoice = "no-choice", Settings = "wsl-settings", SettingsChanged = "wsl-settings-changed", Start = "start", Python = "python", Tools = "tools", Stopped = "stopped", NotStopped = "not-stopped", NoWslCame = "no-wsl-came", Timeout = "timeout", Attach = "attach", Detach = "detach",
         /// <summary>What the app needs in Linux could not be installed there.</summary>
         Offline = "offline", Source = "source", ManagerBusy = "manager-busy", LinuxFull = "linux-full", Half = "half-installed", LinuxReadOnly = "linux-readonly", NotInstalled = "not-installed", NoManager = "no-manager",
         Refused = "permission-refused", Occupied = "occupied", FolderFiles = "folder", FolderLine = "fstab";
     // The work itself
     public const string Cancelled = "cancelled", Locked = "locked", List = "list", Lost = "lost", Different = "different", NeedsBackup = "needs-backup", Unhealthy = "unhealthy", NotEmpty = "not-empty",
+        /// <summary>Windows did not take the task that makes automatic backups.</summary>
+        NoTask = "no-task",
         Manual = "manual", NotAsked = "not-asked", NoBackup = "no-backup", Unverified = "unverified", Other = "other",
         /// <summary>Names that both disks have need an answer.</summary>
         Names = "names", Conflict = "conflict", Used = "used", Title = "title", NotSame = "not-same", NoList = "no-list";
@@ -29,7 +31,7 @@ public static class Codes
     public static readonly string[] Linux =
     [
         "attach", "blank", "book", "busy", "cancelled", "changing", "check", "conflict", "content", "copy", "duplicate", "elsewhere", "ext4", "filesystem", "folder", "format", "fstab", "gone",
-        "growth", "hostspace", "identity", "interop", "linux", "locked", "manual", "measure", "missing", "mount", "namespace", "occupied", "other", "path", "read", "readonly", "space",
+        "growth", "hostspace", "identity", "interop", "linux", "locked", "manual", "measure", "missing", "mount", "namespace", "occupied", "other", "path", "read", "readonly", "rights", "space",
         "start", "sync", "timeout", "tools", "trim", "unhealthy", "used", "uuid"
     ];
 
@@ -91,6 +93,8 @@ public sealed record Result(End End, string Code = "", string Detail = "", IRead
     public Clashes? Clashes { get; init; }
     /// <summary>How a disk differs from its backup.</summary>
     public Compared? Compared { get; init; }
+    /// <summary>What giving a right to an account changed.</summary>
+    public Shared? Shared { get; init; }
     /// <summary>What a check found.</summary>
     public Health? Health { get; init; }
     /// <summary>What else the person should know, in the words of Linux.</summary>

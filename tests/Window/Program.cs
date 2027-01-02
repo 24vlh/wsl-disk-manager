@@ -51,8 +51,8 @@ internal static partial class Tests
         ("move-undone-copy", () => new Sample { IsCopied = true }.WithEmptyDisk().Stopped(), screen => Row(screen, 0, "Go on…").Wait(300).Push("Undo the move").Wait(500)),
         ("move-failed", () => new Sample { Fails = ("files", "hostspace") }.WithEmptyDisk().WithoutPrograms(), screen => Choose(Move(screen), "photos").Push("Move everything").Wait(1200)),
         ("old-names", () => new(), screen => screen.Push("Show the names").Wait(300)),
-        ("old-names-ticked", () => new(), screen => { screen.Push("Show the names").Wait(300); screen.All<CheckBox>().First(box => box.IsEnabled).IsChecked = true; screen.Wait(); }),
-        ("old-names-done", () => new(), screen => { screen.Push("Show the names").Wait(300); screen.All<CheckBox>().First(box => box.IsEnabled).IsChecked = true; screen.Wait().Push("Remove /music").Wait(400); }),
+        ("old-names-ticked", () => new(), screen => { screen.Push("Show the names").Wait(300); TickName(screen.Window); screen.Wait(); }),
+        ("old-names-done", () => new(), screen => { screen.Push("Show the names").Wait(300); TickName(screen.Window); screen.Wait().Push("Remove /music").Wait(400); }),
         .. FlowScreens,
         .. FileScreens,
         .. InstallScreens,
@@ -74,6 +74,10 @@ internal static partial class Tests
         ("new-disk-exists", () => new(), screen => New(screen, "photos").Wait(600).Push("Create and connect").Wait(600)),
         ("new-disk-done", () => new(), screen => New(screen, "music").Push("Create and connect").Wait(600)),
         ("connect-folder", () => new Sample { Refuses = Codes.Occupied, Full = "/archive" }, screen => Row(screen, 2, "Connect").Wait(500)),
+        ("access", () => new Sample().WithRareStates(), screen => Chosen(screen, 8).Wait(300).Push("Give access…").Wait(300)),
+        ("access-given", () => { var pc = new Sample().WithRareStates(); pc.Share(On("D", @"Disks\mail.vhdx"), true).Wait(); return pc; }, screen => Chosen(screen, 8).Wait(300)),
+        ("plan", () => new Sample(), screen => { var app = (MainWindow)screen.Window; app.Open(new PlanPanel(app, app.Disks[0])); screen.Wait(400); }),
+        ("plan-on", () => new Sample().WithPlan(0, new(On("E", "Backups"), 7, 3, DateTimeOffset.Now) { Last = DateTimeOffset.Now.AddDays(-2) }), screen => { var app = (MainWindow)screen.Window; _ = app.Backups(app.Disks[0]); screen.Wait(600); }),
         ("connect-permission", () => new Sample { Refuses = Codes.Access }, screen => Row(screen, 2, "Connect").Wait(500)),
         ("connect-silent", () => new Sample { Refuses = Codes.Timeout }, screen => Row(screen, 2, "Connect").Wait(500)),
         ("restart-wsl", () => new Sample { Refuses = Codes.Timeout }, screen => Row(screen, 2, "Connect").Wait(500).Push("Restart WSL…").Wait(300)),
@@ -102,6 +106,9 @@ internal static partial class Tests
         ("errors-done", () => new Sample().WithBackups().Broken(), screen => Row(screen, 0, "Repair…").Wait(300).Push("Copy, then repair").Wait(600)),
         ("errors-stay", () => new Sample { Fails = ("repair", Codes.Manual) }.WithBackups().Broken(), screen => Row(screen, 0, "Repair…").Wait(300).Push("Copy, then repair").Wait(600)),
         ("free-damaged", () => new Sample().WithBackups().Broken(), screen => screen.Menu(0).Pick("Disconnect").Wait(600)),
+        ("version-new", () => new() { Newer = "1.0.1" }, screen => screen.Push("Settings").Wait(300).Push("Look now").Wait(300)),
+        ("no-wsl-runs", () => new Sample { Wsl = Wsl.Missing }.Empty(), screen => screen.Wait(300).Push("Install WSL and Ubuntu").Wait(300)),
+        ("no-wsl-restart", () => new Sample { Wsl = Wsl.NeedsRestart }.Empty(), screen => screen.Wait(300)),
         ("no-wsl", () => new Sample { Wsl = Wsl.Missing }.Empty(), screen => screen.Wait(300)),
         ("menu", () => new Sample().WithBackups(), screen => screen.Menu(0)),
         ("menu-off", () => new Sample().WithBackups().NotConnected(), screen => screen.Menu(0)),
@@ -109,11 +116,16 @@ internal static partial class Tests
         ("disk", () => new Sample().WithBackups(), screen => Chosen(screen, 0)),
         ("disk-off", () => new(), screen => Chosen(screen, 2)),
         ("settings", () => new(), screen => screen.Push("Settings").Wait(300)),
+        ("limits", () => new(), screen => screen.Push("Settings").Wait(300).Push("Set limits…").Wait(400)),
         ("settings-more", () => new(), screen => screen.Push("Settings").Wait(300).End().Wait(200)),
         ("help", () => new(), screen => screen.Push("Help").Wait(500)),
         ("help-about", () => new(), screen => screen.Push("Help").Wait(500).Push("All subjects").Wait(300).Push("Version and licences").Wait(300)),
         ("old-names-left", () => new(), screen => screen.Push("Show the names").Wait(300).Push("Leave these").Wait(300).Push("Settings").Wait(300).Push("Show the names").Wait(300))
     ];
+
+    /// <summary>The old folder names that can be ticked. The rows of the list have ticks too.</summary>
+    private static IEnumerable<CheckBox> Names(Window window) => Parts<SidePanel>(window).SelectMany(Parts<CheckBox>).Where(box => box.IsVisible && box.IsEnabled);
+    private static void TickName(Window window) => Names(window).First().IsChecked = true;
 
     /// <summary>The first page, one with many kinds of controls, and the settings where the colour is chosen.</summary>
     private static readonly string[] InColours = ["disks", "new-disk", "settings"];
@@ -229,6 +241,7 @@ internal static partial class Tests
     [STAThread]
     private static int Main(string[] arguments)
     {
+        var usual = MainWindow.Pauses;
         MainWindow.Pauses = Still;
         // Otherwise a "…" comes out in the old alphabet of the computer.
         Console.OutputEncoding = System.Text.Encoding.UTF8;
@@ -262,6 +275,8 @@ internal static partial class Tests
             if (arguments is ["real", var stage, var kept, var linux, var second])
             {
                 var data = new AppData(Path.Combine(kept, "Data"));
+                // With real disks the app looks by itself, as it does for a person.
+                MainWindow.Pauses = usual;
                 return new Real(ready => new MainWindow(started, LateWork.After(ready, WslDisks.App.Program.Real(data))), Path.Combine(kept, "pictures"), linux, second).Run(stage);
             }
 
@@ -564,8 +579,8 @@ internal static partial class Tests
                     using var window = new TestWindow(Window(new Sample()));
                     Until(window, () => Shown(window).Contains("Show the names"), () => "The first page does not speak of them.");
                     window.Invoke("Show the names");
-                    Until(window, () => Parts<CheckBox>(window.Window).Any(box => box.IsVisible && box.IsEnabled), () => "The names did not come.");
-                    Parts<CheckBox>(window.Window).First(box => box.IsVisible && box.IsEnabled).IsChecked = true;
+                    Until(window, () => Names(window.Window).Any(), () => "The names did not come.");
+                    TickName(window.Window);
                     window.Render();
                     window.Invoke("Remove /music");
                     Until(window, () => Shown(window).Contains("Leave /data2"), () => "The rest is forgotten: " + Shown(window));
@@ -620,7 +635,7 @@ internal static partial class Tests
                     window.Invoke("Delete the file");
                     Until(window, () => pc.Rests.Length == 0 && !Shown(window).Contains("takes up room"), () => "It is still there: " + Shown(window));
                     pc.Rests = [new(On("E", @"Backups\~c27de8f1093b4a6e9f1d4c5a7b60e2f3.vhdx"), 9L << 30, "2", null, true)];
-                    window.Invoke("Look again");
+                    window.Steps.Press("Look again");
                     Until(window, () => Shown(window).Contains("takes up room"), () => "The second one does not come: " + Shown(window));
                     window.Invoke("Delete…");
                     Until(window, () => Shown(window).Contains("No whole file of this disk was found"), () => "It does not say that nothing else is left of the disk: " + Shown(window));
@@ -804,7 +819,7 @@ internal static partial class Tests
                     {
                         (new Sample().WithRareStates(), "projects", "", "", "Disconnect it first."), (new Sample().WithRareStates(), "music", "Connect it first.", "", "Disconnect it first."),
                         (new Sample().WithRareStates(), "photos", "Connect it first.", "", ""), (new Sample().WithRareStates(), "videos", "Connect it first.", "", "Disconnect it first."),
-                        (new Sample().WithRareStates(), "notes", "Connect it first.", "", ""), (new Sample().CutOff(), "photos", "Connect it first.", "Restart WSL first.", "Restart WSL first."), (new Sample().CutOff(), "archive", "Connect it first.", "", ""),
+                        (new Sample().WithRareStates(), "notes", "Connect it first.", "", ""), (new Sample().CutOff(), "photos", "Connect it first.", "Connect it again first.", "Connect it again first."), (new Sample().CutOff(), "archive", "Connect it first.", "", ""),
                         (new Sample().Halfway(Kind.Backup), "projects", "Connect it first.", "Finish or undo the stopped work first.", "Finish or undo the stopped work first.")
                     })
                     {

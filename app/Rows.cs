@@ -5,7 +5,7 @@ namespace WslDisks.App;
 
 /// <summary>What the button of a row does. Show opens the panel of running work again, GoOn the one of stopped work.</summary>
 /// <remarks>Place asks where a disk without a choice belongs, Choose takes another Linux for one whose Linux is gone, Free goes on until Windows has the file back, Keep makes one stay that something else connected, and Restart ends WSL, which alone lets go of a disk whose drive was away.</remarks>
-public enum Do { None, Connect, Disconnect, Show, GoOn, PutBack, Repair, Find, Place, Choose, Free, Keep, Restart }
+public enum Do { None, Connect, Disconnect, Show, GoOn, PutBack, Repair, Find, Place, Choose, Free, Keep, Backups }
 
 /// <summary>Whether what the list says is still sure: the newest look answered, one runs now, or none answers.</summary>
 public enum Sight { Sure, Looking, Silent }
@@ -15,8 +15,10 @@ public sealed record Row(string Path, string Title, string Place, Tone Tone, str
 {
     public string Drive => Path[..2];
     /// <summary>What a search finds in the list: everything that the row says, and the words of its filters.</summary>
-    public string[] Texts => [Title, Path, Linux, LinuxDetail];
+    public string[] Texts => [Title, Path, Linux, LinuxDetail, Group];
     public bool IsConnected { get; init; }
+    /// <summary>The name that it shares with disks that belong together. Empty for one without a group.</summary>
+    public string Group { get; init; } = "";
     /// <summary>The disk was free at the last look, and nobody knows whether it still is.</summary>
     public bool IsDoubted { get; init; }
     /// <summary>One line for each disk. What the second line says comes with the pointer and the keyboard.</summary>
@@ -110,7 +112,7 @@ public static class Rows
         State.FileMissing or State.DriveMissing => Lang.Say("menu.noFile"),
         State.Working => Lang.Say("menu.working"),
         // Whatever begins with it would stop at once.
-        State.CutOff => Lang.Say("menu.restart"),
+        State.CutOff => Lang.Say("menu.again"),
         _ => view.Unfinished is { IsDone: false } ? Lang.Say("menu.unfinished") : null
     };
 
@@ -122,7 +124,7 @@ public static class Rows
 
     private static Row Of(DiskView view, Seen seen)
     {
-        var row = Said(view, seen) with { IsConnected = IsShown(view) };
+        var row = Said(view, seen) with { IsConnected = IsShown(view), Group = view.Disk.Group ?? "" };
         // The copy is complete, and the old disk works as before. Only the answer is open.
         return view.Unfinished is { Step: "look" } work && !row.NeedsYou ? row with { Tone = Tone.Caution, Linux = Lang.Say(work.Path == row.Path ? "row.copyReady" : "row.isCopy"), Next = Do.GoOn } : row;
     }
@@ -211,7 +213,7 @@ public static class Rows
                 var other = view.Room is { IsRemovable: true } ? Beside(seen, path) : null;
                 return row with
                 {
-                    Tone = view.NotBack is null && !isCut ? row.Tone : Tone.Caution, Linux = Lang.Say(isCut ? "row.cutOff" : "row.off"), LinuxDetail = isCut ? Lang.Say("row.cutOffWhy") : view.NotBack is not null ? Lang.Say("row.notBack") : Saved(view) is { } saved ? Lang.Say("row.saved", saved) : Lang.Say("row.noPlace"), IsAway = true, Next = isCut ? Do.Restart : view.Home.IsMade ? Do.Connect : Do.Place, Away = Lang.Say(other is null ? "away.yes" : "away.file"),
+                    Tone = view.NotBack is null && !isCut ? row.Tone : Tone.Caution, Linux = Lang.Say(isCut ? "row.cutOff" : "row.off"), LinuxDetail = isCut ? Lang.Say("row.cutOffWhy") : view.NotBack is not null ? Lang.Say("row.notBack") : Saved(view) is { } saved ? Lang.Say("row.saved", saved) : Lang.Say("row.noPlace"), IsAway = true, Next = view.Home.IsMade ? Do.Connect : Do.Place, Away = Lang.Say(other is null ? "away.yes" : "away.file"),
                     AwayDetail = other is not null ? Lang.Say(IsSilent(other) ? "away.driveSilent" : "away.drive", path[..2], Title(other.Disk)) : view.Room is { IsRemovable: true } ? Lang.Say("away.eject", path[..2]) : Lang.Say("away.nothing")
                 };
             case State.DriveMissing:
@@ -264,7 +266,7 @@ public static class Rows
             return (Verdict.NeedsYou, alone.LinuxName is { } was ? Lang.Say("answer.noLinux", Title(alone.Disk), was) : Lang.Say("answer.noLinuxName", Title(alone.Disk)), Do.Choose, alone.Disk.Path);
         if (disks.FirstOrDefault(view => view.NotBack is not null) is { } late) return (Verdict.NeedsYou, Lang.Say("answer.notBack", Title(late.Disk)), Do.Connect, late.Disk.Path);
         var cut = disks.Where(view => view.State == State.CutOff).ToArray();
-        if (cut.Length > 0) return (Verdict.NeedsYou, Lang.Count("answer.cutOff", cut.Length, Names([.. cut.Select(view => Title(view.Disk))])), Do.Restart, cut[0].Disk.Path);
+        if (cut.Length > 0) return (Verdict.NeedsYou, Lang.Count("answer.cutOff", cut.Length, Names([.. cut.Select(view => Title(view.Disk))])), Do.Connect, cut[0].Disk.Path);
         if (disks.FirstOrDefault(view => view is { State: State.Unfinished, Unfinished: not null }) is { } half)
             return (Verdict.NeedsYou, Lang.Say("answer.half", Half(half.Unfinished!, Title(half.Disk))), Do.GoOn, half.Disk.Path);
         if (disks.FirstOrDefault(view => view is { IsDriveNearlyFull: true, State: State.Connected or State.Asleep }) is { } full)
@@ -282,6 +284,7 @@ public static class Rows
         if (disks.FirstOrDefault(view => view.State == State.Unsure) is { } unsure) return (Verdict.NeedsYou, Lang.Say("answer.unsure", Title(unsure.Disk), Linux(unsure)), Do.None, "");
         if (disks.FirstOrDefault(view => view.State == State.ReadOnly) is { } fixedOne) return (Verdict.NeedsYou, Lang.Say("answer.onlyRead", Title(fixedOne.Disk)), Do.None, "");
         if (disks.FirstOrDefault(view => view is { State: State.Connected, IsForeign: true }) is { } foreign) return (Verdict.NeedsYou, Lang.Say("answer.foreign", Title(foreign.Disk)), Do.Keep, foreign.Disk.Path);
+        if (disks.FirstOrDefault(view => view.Plan?.IsLate(Clock.Now) == true) is { } unsaved) return (Verdict.NeedsYou, Lang.Say("answer.plan", Title(unsaved.Disk)), Do.Backups, unsaved.Disk.Path);
         if (atWork.Length > 0) return (Verdict.Running, Lang.Count("answer.working", atWork.Length, Title(atWork[0].Disk)), Do.None, "");
         int connected = disks.Count(view => view.Linux?.IsConnected == true);
         string good = connected == 1 ? Lang.Count("answer.goodOne", disks.Length) : Lang.Count("answer.good", disks.Length, connected);

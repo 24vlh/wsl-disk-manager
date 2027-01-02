@@ -65,7 +65,8 @@ public sealed partial class Engine
     /// <param name="auto">Whether it comes back after a restart. Null keeps what was said about this disk before.</param>
     /// <param name="isOnce">Only until it is disconnected or WSL restarts. The saved choice stays as it is, with its wish.</param>
     /// <param name="isMoved">When it is connected somewhere else, it leaves that place first. Otherwise that is a refusal.</param>
-    public Task<Result> Connect(string path, Guid distribution, string folder, bool? auto = null, Action<Progress>? progress = null, CancellationToken cancel = default, bool isOnce = false, bool isMoved = false) => Begin(path, null, () =>
+    /// <param name="isAgain">Its drive was away. Linux lets go of what is left of it first, and WSL goes on. Otherwise that is a refusal.</param>
+    public Task<Result> Connect(string path, Guid distribution, string folder, bool? auto = null, Action<Progress>? progress = null, CancellationToken cancel = default, bool isOnce = false, bool isMoved = false, bool isAgain = false) => Begin(path, null, () =>
     {
         Rules.CheckFile(path);
         Rules.CheckLinuxFolder(folder);
@@ -78,7 +79,7 @@ public sealed partial class Engine
         return new(Guid.NewGuid(), Kind.Connect, "check", DateTimeOffset.UtcNow, file.Image!.Value, path, file.Capacity)
         {
             FileId = file.FileId, Uuid = file.Volume?.Uuid ?? saved?.Uuid, Distribution = distribution, Folder = folder, Auto = auto ?? data.Returns(file.Image.Value), Connect = true,
-            Once = isOnce, Saved = saved is null ? null : data.HomeOf(saved), IsMoved = isMoved
+            Once = isOnce, Saved = saved is null ? null : data.HomeOf(saved), IsMoved = isMoved, IsAgain = isAgain
         };
     }, Connect, progress, cancel);
 
@@ -100,6 +101,11 @@ public sealed partial class Engine
             bool ours = false;
             try
             {
+                if (work.IsAgain && files.Read(work.Path).InUse != true && await linux.Reach(work.Image) == LinuxDisk.CutOff)
+                {
+                    run.Tell("letGo");
+                    await linux.LetGo(work.Image);
+                }
                 if (work.IsMoved) ours = await Loosen(run, all, linux);
                 ours |= await Attach(run, linux, file);
                 return await Mount(run, linux, file);
@@ -329,6 +335,24 @@ public sealed partial class Engine
         }
         catch (Refusal) { }  // Then the disk comes back already when WSL wakes up. Nothing is damaged by that.
     }
+
+    /// <summary>
+    /// Gives the default account of the Linux where the disk is connected the right to use every file on it, or takes that back. Files keep their owner.
+    /// It needs no record: each file is complete in itself, and the same wish goes on where a stop left it.
+    /// </summary>
+    public Task<Result> Share(string path, bool on, Action<Progress>? progress = null, CancellationToken cancel = default) => Begin(path, null, () =>
+    {
+        var saved = data.Disk(path) ?? throw new Refusal(Codes.FileMissing, facts: ("path", path));
+        return new(Guid.NewGuid(), Kind.Allow, "linux", DateTimeOffset.UtcNow, saved.Image, path, saved.Capacity) { FileId = saved.FileId, Uuid = saved.Uuid, Distribution = saved.DistributionId, Folder = saved.Mount };
+    }, async run =>
+    {
+        run.Tell("linux");
+        await using var linux = await wsl.Open(await Target(run.Work.Distribution ?? Guid.Empty, run.Cancel), run.Tell, run.Cancel);
+        var now = (await linux.Look([run.Work.Image])).Disks.FirstOrDefault(disk => disk.Image == run.Work.Image);
+        Refusal.Unless(now?.IsConnected == true, "missing", facts: ("path", path));
+        var shared = await linux.Share(new(run.Work.Image, run.Work.Capacity, run.Work.Uuid), on, run.Tell, run.Cancel);
+        return new(End.Done) { Disk = data.Disk(path), Distribution = linux.Target.Id, Folder = now!.Folder, Shared = shared };
+    }, progress, cancel);
 
     public Task<Result> SetAuto(string path, bool on, Action<Progress>? progress = null, CancellationToken cancel = default) => Begin(path, null, () =>
     {

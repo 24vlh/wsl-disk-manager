@@ -151,6 +151,8 @@ public sealed record Work(Guid Id, Kind Kind, string Step, DateTimeOffset Began,
     public bool? Once { get; init; }
     /// <summary>Connect: it may be somewhere else now and leaves that place first.</summary>
     public bool IsMoved { get; init; }
+    /// <summary>Its drive was away, and Linux lets go of what is left of it first.</summary>
+    public bool IsAgain { get; init; }
     /// <summary>Connect: where it was before, once it has left that place.</summary>
     public Stand? From { get; init; }
     /// <summary>Connect once: the saved choice that stays.</summary>
@@ -209,6 +211,8 @@ public sealed record Work(Guid Id, Kind Kind, string Step, DateTimeOffset Began,
     public Next Next { get; init; }
     /// <summary>Back up: the disk only leaves Linux and waits until the others have done so too.</summary>
     public bool IsHeld { get; init; }
+    /// <summary>A backup that nobody pressed a button for.</summary>
+    public bool IsPlanned { get; init; }
     public BackupSet? Set { get; init; }
     /// <summary>Repair: the backup that was made for it.</summary>
     public Guid? Backup { get; init; }
@@ -261,6 +265,7 @@ internal sealed class Data
     private readonly Store<SavedDisk[]> disks;
     private readonly Store<Work[]> works;
     private readonly Store<Dictionary<Guid, string[]>> names;
+    private readonly Store<Dictionary<Guid, BackupPlan>> plans;
     private readonly Store<BackupRecord[]> backups;
     private readonly Store<Dictionary<Guid, bool>> returns;
     private readonly Store<Dictionary<Guid, Home>> once;
@@ -283,6 +288,7 @@ internal sealed class Data
         systems = new(folder, "linux-names.json", () => [], list => list.Values.All(name => name is { Length: > 0 }), JsonSerializerOptions.Web, before);
         pause = new(folder, "pause.json", () => new(), _ => true, JsonSerializerOptions.Web, before);
         list = new(folder, "rebuild.json", () => new(DateTimeOffset.MinValue, []), found => found.Disks is not null, JsonSerializerOptions.Web, before);
+        plans = new(folder, "plans.json", () => [], list => list.Values.All(plan => plan is { Folder.Length: > 0, Days: > 0, Keep: > 0, Made: not null }), JsonSerializerOptions.Web, before);
         names = new(folder, "kept-names.json", () => [], list => list.Values.All(folders => folders is not null), JsonSerializerOptions.Web, before);
     }
 
@@ -290,7 +296,7 @@ internal sealed class Data
         && list.All(disk => disk is { FileId.Length: 49, Capacity: > 0 } && disk.Image != Guid.Empty && Rules.IsLocal(disk.Path) && Rules.IsImage(disk.Path))
         && list.DistinctBy(disk => disk.Path, Rules.Paths).Count() == list.Length;
 
-    public string[] Kept => [.. new[] { disks.Kept, works.Kept, names.Kept, backups.Kept, returns.Kept, once.Kept, systems.Kept, pause.Kept, list.Kept }.OfType<string>()];
+    public string[] Kept => [.. new[] { disks.Kept, works.Kept, names.Kept, backups.Kept, returns.Kept, once.Kept, systems.Kept, pause.Kept, list.Kept, plans.Kept }.OfType<string>()];
     public SavedDisk[] Disks => disks.Read();
     public SavedDisk? Disk(string path) => Disks.FirstOrDefault(disk => Rules.Paths.Equals(disk.Path, path));
 
@@ -401,6 +407,15 @@ internal sealed class Data
     /// <summary>The disks that were prepared for a new WSL and are not all back yet. Null when there are none.</summary>
     public DiskList? Waiting => list.Read() is { Disks.Length: > 0 } found ? found : null;
     public void Wait(DiskList? next) => list.Change(_ => next ?? new(DateTimeOffset.MinValue, []));
+
+    public Dictionary<Guid, BackupPlan> Plans => plans.Read();
+    public void SetPlan(Guid image, Func<BackupPlan?, BackupPlan?> change) => plans.Change(all =>
+    {
+        var next = new Dictionary<Guid, BackupPlan>(all);
+        if (change(all.GetValueOrDefault(image)) is { } plan) next[image] = plan;
+        else next.Remove(image);
+        return next;
+    });
 
     public string[] KeptNames(Guid distribution) => names.Read().GetValueOrDefault(distribution, []);
     public void KeepName(Guid distribution, string folder, bool keep) => names.Change(all =>

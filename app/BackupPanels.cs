@@ -36,7 +36,10 @@ internal sealed class BackupsPanel : CarePanel
         // A disk with a folder of its own says so, and one press gives it up.
         var ways = new Cluster(Elsewhere().Button(Look.Link), Waits(new Command(Lang.Say("menu.leave"), () => Window.Leave(Row))).Button(Look.Link));
         if (HasOwn) ways.Children.Add(new Command(Lang.Say("backup.asAll", Work.Preferences.Backups), AsAll).Button(Look.Link));
-        Body = new Stack([.. Users, .. first, .. apart, ways, .. lines, Words.Small(Lang.Say("backup.rules", Row.Title))]);
+        var (title, words, isWrong) = PlanPanel.Said(Window.View(Row.Path)?.Plan);
+        var plan = new PanelLine("clock", title, words, new Command(Lang.Say(Window.View(Row.Path)?.Plan is null ? "plan.open" : "plan.change"), () => Window.Open(new PlanPanel(Window, Row) { Previous = this })).Button(Look.Link)) { IsBoxed = true };
+        if (isWrong) plan.State = Tone.Caution;
+        Body = new Stack([.. Users, .. first, .. apart, plan, ways, .. lines, Words.Small(Lang.Say("backup.rules", Row.Title))]);
         SetCommands(Waits(new Command(Lang.Say("backup.now"), () => Make(null))));
     }
 

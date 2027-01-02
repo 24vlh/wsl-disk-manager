@@ -1175,6 +1175,11 @@ internal sealed class OperationTests
         Same(WslState.Ready, (await world.Engine.Look()).Wsl);
         world.Pc.State = WslState.Missing;
         Same(WslState.Missing, (await world.Engine.Look()).Wsl);
+        world.Pc.Gets = null;
+        Refused(Codes.NoWslCame, await world.Engine.GetWsl());
+        world.Pc.Gets = WslState.NeedsRestart;
+        Ended(await world.Engine.GetWsl());
+        Same(WslState.NeedsRestart, (await world.Engine.Look()).Wsl);
     }
 
     public async Task An_empty_disk_takes_over_the_wish_of_a_disk_that_is_away()
@@ -1764,4 +1769,91 @@ internal sealed class OperationTests
         var answers = await world.Engine.FreeNames(world.Ubuntu.Info.Id, ["/data", "/old1", "/full"]);
         Same("/data unknown busy, /old1 free , /full files ", string.Join(", ", answers.Select(name => $"{name.Folder} {name.State} {name.Why}")));
     }
+
+    public async Task Automatic_backups_are_made_when_due_and_the_oldest_of_their_own_go()
+    {
+        using var world = new World();
+        var day = new DateTimeOffset(2027, 1, 4, 9, 0, 0, TimeSpan.Zero).ToLocalTime();
+        string own = (await world.Engine.Backup(Main, Backups)).Backup!.Output;
+        world.Engine.SetPlan(Main, Backups, 1, 2, day);
+        BackupPlan Now() => world.Engine.PlanOf(Main)!;
+        // A program uses the disk, so nothing is taken away from it.
+        world.Ubuntu.Busy = "node";
+        await world.Engine.RunPlans(day);
+        Same((true, 0, ""), (Now().IsWaiting, Now().Made.Length, Now().Code));
+        True(world.Ubuntu.Mounts.Count > 0, "The disk was taken from a program.");
+        True(!Now().IsLate(day) && Now().IsLate(day.AddDays(4)), "A long wait is not told.");
+        world.Ubuntu.Busy = null;
+        await world.Engine.RunPlans(day.AddHours(1));
+        Same((1, false), (Now().Made.Length, Now().IsWaiting));
+        True(world.Ubuntu.Mounts.Count > 0, "The disk did not come back.");
+        await world.Engine.RunPlans(day.AddHours(5));
+        Same(1, Now().Made.Length);
+        for (int more = 1; more <= 3; more++) await world.Engine.RunPlans(day.AddDays(more));
+        Same(2, Now().Made.Length);
+        // The newest two stay, and the one of the person too.
+        Same(3, world.Engine.Backups(world.Pc.Files[Main].Image).Length);
+        True(world.Pc.Files.ContainsKey(own), "The backup of the person was deleted.");
+        world.Engine.EndPlan(Main);
+        await world.Engine.RunPlans(day.AddDays(9));
+        Same((false, 3), (world.Engine.HasPlans, world.Engine.Backups(world.Pc.Files[Main].Image).Length));
+        world.Clean();
+    }
+
+    public async Task An_automatic_backup_that_cannot_be_made_is_told_and_leaves_nothing_behind()
+    {
+        using var world = new World();
+        var day = new DateTimeOffset(2027, 1, 4, 9, 0, 0, TimeSpan.Zero).ToLocalTime();
+        world.Engine.SetPlan(Main, Backups, 7, 1, day);
+        world.Pc.Free['D'] = 1;
+        await world.Engine.RunPlans(day);
+        Same((Codes.NoRoom, true), (world.Engine.PlanOf(Main)!.Code, world.Engine.PlanOf(Main)!.IsLate(day)));
+        Same(0, world.Engine.Unfinished.Length);
+        True(world.Ubuntu.Mounts.Count > 0, "The disk did not come back.");
+        world.Pc.Free['D'] = 4L << 40;
+        await world.Engine.RunPlans(day.AddHours(1));
+        Same(("", 1), (world.Engine.PlanOf(Main)!.Code, world.Engine.PlanOf(Main)!.Made.Length));
+        world.Clean();
+    }
+
+    public async Task A_disk_whose_drive_was_away_is_connected_again_while_WSL_goes_on()
+    {
+        using var world = new World(true);
+        world.Pc.Replug('C');
+        Ended(await world.Engine.Connect(Main, world.Ubuntu.Info.Id, "/data", isAgain: true));
+        Same(("/data", 0, 1, 0), (world.Ubuntu.Mounts.Values.Single(), world.Pc.CutOff.Count, world.Pc.Attached.Count, world.Engine.Unfinished.Length));
+        True(world.Ubuntu.Running && !world.Pc.Did.Contains("stop WSL"), "WSL was stopped.");
+        // One that works stays as it is.
+        int did = world.Pc.Did.Count(what => what == "let go");
+        Ended(await world.Engine.Connect(Main, world.Ubuntu.Info.Id, "/data", isAgain: true));
+        Same((did, 1), (world.Pc.Did.Count(what => what == "let go"), world.Pc.Attached.Count));
+        Ended(await world.Engine.Disconnect(Main));
+    }
+
+    public async Task Linux_lets_go_of_no_disk_that_it_may_still_read()
+    {
+        foreach (var (says, code) in new (Func<string>, string)[] { (() => LinuxDisk.Unclear, Codes.CutOff), (() => throw new Refusal("timeout"), "timeout") })
+        {
+            using var world = new World(true);
+            world.Pc.Replug('C');
+            world.Ubuntu.Reaches = says;
+            Refused(code, await world.Engine.Connect(Main, world.Ubuntu.Info.Id, "/data", isAgain: true));
+            Same(("/data", 1, 0, 0), (world.Ubuntu.Mounts.Values.Single(), world.Pc.CutOff.Count, world.Pc.Attached.Count, world.Engine.Unfinished.Length));
+        }
+    }
+
+    public async Task Connecting_it_again_can_be_cut_off_at_every_moment()
+    {
+        World Away() { var world = new World(true); world.Pc.Replug('C'); return world; }
+        Task<Result> Again(World world) => world.Engine.Connect(Main, world.Ubuntu.Info.Id, "/data", isAgain: true);
+        int points = await AtEachPoint(Away, Again, async world =>
+        {
+            foreach (var open in world.Engine.Unfinished) await world.Engine.Continue(open.Id);
+            Ended(await Again(world));
+            Same(("/data", 1, 0), (world.Ubuntu.Mounts.Values.Single(), world.Pc.Attached.Count, world.Engine.Unfinished.Length));
+        });
+        True(points > 8, $"Only {points} moments were tried.");
+    }
+
+    private static void Ended(Result result) => True(result.Ok, $"It ended as {result.End} with {result.Code}: {result.Detail}");
 }

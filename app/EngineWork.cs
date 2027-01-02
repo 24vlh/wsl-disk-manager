@@ -63,7 +63,7 @@ public sealed class EngineWork(Engine engine, IDiskFiles files, Func<Preferences
         // Looks overlap, and one that waited for Linux can end after one that began later. What it saw is older, so it does not count.
         lock (order) if (number > newest) (newest, seen) = (number, overview);
         var backed = (await backups).Where(view => view is { Code: "", Record.Verified: not null }).ToLookup(view => view.Record.Image, view => view.Record.Started);
-        var state = overview.Wsl switch { WslState.Missing => Wsl.Missing, WslState.TooOld => Wsl.TooOld, _ => Systems.Length == 0 ? Wsl.NoLinux : Wsl.Ready };
+        var state = overview.Wsl switch { WslState.Missing => Wsl.Missing, WslState.TooOld => Wsl.TooOld, WslState.NeedsRestart => Wsl.NeedsRestart, _ => Systems.Length == 0 ? Wsl.NoLinux : Wsl.Ready };
         return new(overview, await CountNames(cancel), state)
         {
             PutAside = engine.KeptFiles,
@@ -165,11 +165,11 @@ public sealed class EngineWork(Engine engine, IDiskFiles files, Func<Preferences
 
     public Task<Result> Connect(string path, LinuxPlace? place = null, Action<Progress>? progress = null, CancellationToken cancel = default) => Do("Connect", path, async () =>
     {
-        if (place is not null) return await engine.Connect(path, place.Linux, place.Folder, place.Returns, progress, cancel, place.IsOnce, isMoved: true);
+        if (place is not null) return await engine.Connect(path, place.Linux, place.Folder, place.Returns, progress, cancel, place.IsOnce, isMoved: true, isAgain: true);
         var home = engine.HomeOf(Saved(path));
         // The app chooses no Linux and no folder in place of the person.
         Refusal.Unless(home.IsMade, Codes.NoChoice, facts: ("path", path));
-        return await engine.Connect(path, home.Distribution!.Value, home.Folder!, null, progress, cancel, isMoved: true);
+        return await engine.Connect(path, home.Distribution!.Value, home.Folder!, null, progress, cancel, isMoved: true, isAgain: true);
     });
 
     public Task<Result> Choose(string path, LinuxPlace place) => Do("Choose", path, () => engine.Choose(path, place.Linux, place.Folder, place.Returns ?? View(path)?.Returns ?? false));
@@ -211,8 +211,24 @@ public sealed class EngineWork(Engine engine, IDiskFiles files, Func<Preferences
         return back;
     }
 
+    public Task<Result> GetWsl() => Do("Install WSL", "", async () =>
+    {
+        var result = await engine.GetWsl();
+        // The person comes back to the same place after the restart.
+        if (result.Ok && Program is { } program && (await engine.Look()).Wsl == WslState.NeedsRestart) NextStart.Open(program);
+        return result;
+    });
+    /// <summary>The program that Windows opens again after its restart. Nothing in a test.</summary>
+    public string? Program { get; init; }
+
     public bool? KeepsRunning => engine.KeepsRunning;
     public Task<Result> SetKeepsRunning(bool on) => Do("Keep WSL running", "", () => engine.SetKeepsRunning(on));
+    public Limits? Limits => engine.Limits;
+    public string SettingsFile => engine.SettingsFile;
+    public Task<Result> SetLimits(Limits seen, Limits wanted) => Do("Change the limits of WSL", "", () => engine.SetLimits(seen, wanted));
+    public (int Memory, int Processors) Pc => ((int)Math.Round(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / (double)(1L << 30)), Environment.ProcessorCount);
+    public Task<string?> NewerVersion(string mine, CancellationToken cancel) => Versions.Newer(mine, cancel);
+    public void OpenSettings() => Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "notepad.exe"), [engine.SettingsFile]) { UseShellExecute = false })?.Dispose();
 
     // Disks that something else connected
 
@@ -260,6 +276,7 @@ public sealed class EngineWork(Engine engine, IDiskFiles files, Func<Preferences
     public Task<Result> GiveBack(string path, Manner? how = null, Action<Progress>? progress = null, CancellationToken cancel = default) =>
         OrBefore("Give back", path, () => engine.Compact(path, how?.OnCopy, how?.IsAccepted == true, how?.Linux, progress, cancel));
     public Task<Result> Check(string path, Guid? linux = null, Action<Progress>? progress = null, CancellationToken cancel = default) => OrBefore("Check", path, () => engine.Check(path, linux, progress, cancel));
+    public Task<Result> Share(string path, bool on, Action<Progress>? progress = null, CancellationToken cancel = default) => Do("Access", path, () => engine.Share(path, on, progress, cancel));
     public Task<Result> Repair(string path, BackupTo? to, bool isAccepted = false, Guid? linux = null, Action<Progress>? progress = null, CancellationToken cancel = default) =>
         OrBefore("Repair", path, () => engine.Repair(path, to is null ? null : to.Folder ?? BackupsOf(path), to?.IsPortable == true, isAccepted, linux, progress, cancel));
     public Task<Result> Rename(string path, string name) => Do("Rename", path, () => Task.Run(() => new Result(End.Done) { Disk = engine.Rename(path, name) }));
@@ -407,12 +424,54 @@ public sealed class EngineWork(Engine engine, IDiskFiles files, Func<Preferences
     public void EndWaiting() => engine.EndWaiting();
     public Task<DiskList> OpenList(string file) => Task.Run(() => engine.OpenList(file));
 
+    public Task<Result> SetOpens(string path, bool on) => Do("Connect when the app opens", path, () => Task.Run(() => { engine.SetOpens(path, on); return new Result(End.Done); }));
+    public string CommandLine(string words) => $"& \"{Environment.ProcessPath}\" {words}";
+    public Task<bool> MakeShortcut(string name, string words) => Task.Run(() => Shortcuts.Make(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), name, Environment.ProcessPath!, words));
+    public bool HasBegun { get; set; }
+    public Func<StartOrder?> Orders { get; init; } = () => null;
+    public StartOrder? Asked() => Orders();
+    /// <summary>For a start without a window.</summary>
+    public async Task<(string[] Unknown, Returned Ends)> Connect(StartOrder order)
+    {
+        var (disks, unknown) = order.Pick(engine.Disks);
+        // With a name that fits nothing the order is not what somebody meant, so nothing of it is done.
+        var ends = unknown.Length > 0 ? new Returned([]) : await engine.ConnectThese(disk => disks.Any(one => one.Path == disk.Path));
+        foreach (var (disk, result) in ends.Disks.Where(item => !item.Result.Ok)) log($"Connect from a shortcut {disk.Path}: {result.End}, {result.Code}. {result.Detail}");
+        return (unknown, ends);
+    }
+    public Task<Result> SetGroup(string path, string? name) => Do("Group", path, () => Task.Run(() => { engine.SetGroup(path, name); return new Result(End.Done); }));
     public string BackupsOf(string path) => engine.Disks.FirstOrDefault(disk => Rules.Paths.Equals(disk.Path, path))?.BackupFolder ?? Preferences.Backups;
     public Task<Result> SetBackupsOf(string path, string? folder) => Do("Folder for backups", path, () => Task.Run(() => { engine.SetBackupFolder(path, folder); return new Result(End.Done); }));
 
     public Task<Result> CheckBackup(Backup backup, Action<Progress>? progress = null, CancellationToken cancel = default) => Do("Check the backup", backup.Path, () => engine.Verify(backup.Path, progress, cancel));
 
     public Task<Result> DeleteRest(Rest rest) => Do("Delete the unfinished file", rest.Path, () => engine.DeleteRest(rest.Path, rest.FileId, rest.Whole, accepted: true));
+    /// <summary>The task of Windows that makes automatic backups. Null where nothing may be written into the scheduler.</summary>
+    public Hourly? Hourly { get; init; }
+
+    public Task<Result> SetPlan(string path, string? folder, int days, int keep) => Do("Automatic backups", path, () => Task.Run(() =>
+    {
+        var before = engine.PlanOf(path);
+        if (folder is null) engine.EndPlan(path);
+        else engine.SetPlan(path, folder, days, keep, DateTimeOffset.Now);
+        try { Hourly?.Keep(engine.HasPlans, Environment.ProcessPath!, DateTime.Now); }
+        catch (Refusal) when (folder is not null && before is null)
+        {
+            // Without the task nothing would ever be made, so it is not called on.
+            engine.EndPlan(path);
+            throw;
+        }
+        return new Result(End.Done);
+    }));
+
+    public void KeepTask()
+    {
+        try { Hourly?.Keep(engine.HasPlans, Environment.ProcessPath!, DateTime.Now); }
+        catch (Exception error) when (error is Refusal or IOException or UnauthorizedAccessException) { log("The task for automatic backups: " + error.Message); }
+    }
+
+    public Task RunPlans() => engine.RunPlans(DateTimeOffset.Now);
+
     public Task<Result> DeleteBackup(Backup backup) => Do("Delete the backup", backup.Path, () => engine.DeleteBackup(backup.Path));
 
     public Task<Result> PutBack(string path, Backup backup, string? place = null, Action<Progress>? progress = null, CancellationToken cancel = default) =>
@@ -591,5 +650,12 @@ public sealed class EngineWork(Engine engine, IDiskFiles files, Func<Preferences
 
     public void ShowFile(string path) => Explorer($"/select,\"{path}\"");
     public void ShowFolder(string linux, string folder) => Explorer($"\"{Path.Join(@"\\wsl.localhost", linux, folder.Replace('/', '\\'))}\"");
+    public void ShowTerminal(string linux, string folder)
+    {
+        // Without Windows Terminal the window of wsl.exe itself. Each value is one argument of its own, so no name can become an option.
+        var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "wsl.exe")) { UseShellExecute = true };
+        foreach (string word in new[] { "--distribution", linux, "--cd", folder }) start.ArgumentList.Add(word);
+        Process.Start(start)?.Dispose();
+    }
     private static void Explorer(string what) => Process.Start(new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), what))?.Dispose();
 }

@@ -72,16 +72,40 @@ public sealed record Walk(int Folders, int Closed, string[] Left);
 /// <summary>What the app needs in a Linux and can install there: Python 3, or the programs for disks.</summary>
 public enum Kit { Python, Tools }
 
+/// <summary>What WSL may take of this PC, as it stands in its settings. Null where nobody wrote anything, so that WSL decides.</summary>
+public sealed partial record Limits(string? Memory = null, string? Processors = null, string? Swap = null, string? Network = null)
+{
+    /// <summary>A size in whole GB, or null when it is written in another way.</summary>
+    public static int? Whole(string? size) =>
+        size is not null && Size().Match(size) is { Success: true } read && long.TryParse(read.Groups[1].ValueSpan, out long count) ? read.Groups[2].Value.ToUpperInvariant() switch
+        {
+            "GB" or "G" when count <= int.MaxValue => (int)count,
+            "MB" or "M" when count % 1024 == 0 && count / 1024 <= int.MaxValue => (int)(count / 1024),
+            "" when count == 0 => 0,
+            _ => null
+        } : null;
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\A\s*([0-9]+)\s*([GgMm][Bb]?)?\s*\z")] private static partial System.Text.RegularExpressions.Regex Size();
+}
+
 /// <summary>WSL as a program of Windows.</summary>
 public interface IWsl
 {
     Task<Distribution[]> Distributions(CancellationToken cancel);
     /// <summary>Whether this PC has a WSL that can connect disks. It asks Windows only.</summary>
     WslState State { get; }
+    /// <summary>Installs what this PC lacks: WSL with a first Linux, a newer WSL or only the Linux. WSL does it in a window of its own, where the person follows it and answers. Returns when that window is closed.</summary>
+    /// <returns>Whether WSL says that it worked.</returns>
+    Task<bool> Get();
     /// <summary>Whether WSL keeps running while nothing uses it. It is one setting for the whole PC, and every program that changes it changes the same one. Null when nobody can say it.</summary>
     bool? KeepsRunning { get; }
     /// <summary>It counts from the next start of WSL.</summary>
     void SetKeepsRunning(bool on);
+    /// <summary>What WSL may take of this PC, in the same file. Null when it cannot be read.</summary>
+    Limits? Limits { get; }
+    string SettingsFile { get; }
+    /// <summary>Writes only what differs between the two. It counts from the next start of WSL.</summary>
+    void SetLimits(Limits seen, Limits wanted);
     /// <summary>Starts the distribution when it is stopped.</summary>
     Task<ILinux> Open(Distribution target, Action<Progress> progress, CancellationToken cancel);
     /// <summary>Gives the file to WSL. A refusal with the code access means that this account needs a right.</summary>
@@ -172,6 +196,10 @@ public interface IGiver
 }
 
 /// <summary>The helper inside one distribution. It ends with Dispose and never keeps Linux awake after that.</summary>
+/// <param name="Changed">Files and folders whose rights changed.</param>
+/// <param name="Left">Those that Linux protects from every change.</param>
+public sealed record Shared(long Changed, long Left);
+
 public interface ILinux : IAsyncDisposable
 {
     Distribution Target { get; }
@@ -183,6 +211,8 @@ public interface ILinux : IAsyncDisposable
     /// because the drive of its file went away, detached when Linux does not show it now, and unclear when Linux cannot tell. It changes nothing.
     /// </summary>
     Task<string> Reach(Guid image);
+    /// <summary>Takes a disk away of which <see cref="Reach"/> says that nothing is behind it. Otherwise it refuses.</summary>
+    Task LetGo(Guid image);
     /// <summary>Waits until Linux shows the disk that WSL attached.</summary>
     Task Wait(Guid image);
     /// <summary>Refuses with busy while a program or a mount uses the disk.</summary>
@@ -205,6 +235,8 @@ public interface ILinux : IAsyncDisposable
     Task<Answer> Disconnect(Guid image, long capacity);
     Task<Answer> Auto(Guid image, bool on, string path);
     Task Witness(Guid image);
+    /// <summary>Lets the default account read and change every file that is on the disk now, or takes that back. The owner and the rights of others stay. A stop leaves a part, and the same call goes on.</summary>
+    Task<Shared> Share(DiskPart disk, bool on, Action<Progress> progress, CancellationToken cancel);
     Task<Health> Maintain(Guid image, long capacity, Guid? uuid, string action, Action<Progress> progress, CancellationToken cancel);
     /// <summary>Gives the filesystem of a new copy an ID of its own.</summary>
     Task Renew(Guid image, long capacity, Guid uuid, Guid fresh, Action<Progress> progress);

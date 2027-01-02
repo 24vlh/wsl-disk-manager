@@ -7,7 +7,7 @@ Fiecare rând este un disc. A doua coloană spune dacă Linux îl folosește și
 
 Apasă un rând ca să vezi totul despre discul lui. Meniul de la capăt are restul, de exemplu [Mută tot](move).
 
-De la cinci discuri în sus poți căuta, filtra și bifa mai multe. Meniul paginii poate arăta căutarea mai devreme și poate face rândurile compacte.
+De la două discuri în sus le poți bifa, iar de la cinci le poți căuta și filtra. Meniul paginii poate arăta căutarea mai devreme și poate face rândurile compacte.
 
 Ca să aduci alte discuri vezi [Adu discuri în listă](find-disks).
 

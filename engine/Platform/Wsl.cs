@@ -36,15 +36,49 @@ public sealed partial class Wsl : IWsl
         {
             using var root = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
             using var package = root.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Lxss\MSI");
-            return StateOf(package?.GetValue("Version") as string, Registered().Length > 0);
+            return StateOf(package?.GetValue("Version") as string, Registered().Length > 0, HasPlatform, isAsked);
         }
     }
 
     private readonly WslSettings settings = new(WslSettings.Usual);
     public bool? KeepsRunning => settings.KeepsRunning;
     public void SetKeepsRunning(bool on) => settings.KeepRunning(on);
+    public Limits? Limits => settings.Limits;
+    public string SettingsFile => settings.File;
+    public void SetLimits(Limits seen, Limits wanted) => settings.SetLimits(seen, wanted);
 
-    internal static WslState StateOf(string? version, bool hasLinux) => Version.TryParse(version, out _) ? WslState.Ready : hasLinux ? WslState.TooOld : WslState.Missing;
+    private volatile bool isAsked;
+
+    /// <param name="hasPlatform">Only asked for without a Linux. Where one is, it was there.</param>
+    /// <param name="isAsked">WSL said since this program started that it installed itself.</param>
+    internal static WslState StateOf(string? version, bool hasLinux, Func<bool> hasPlatform, bool isAsked) => Version.TryParse(version, out _)
+        // Without the part of Windows and without an installation from here, a restart alone would never bring it.
+        ? hasLinux || hasPlatform() ? WslState.Ready : isAsked ? WslState.NeedsRestart : WslState.Missing
+        : hasLinux ? WslState.TooOld : isAsked ? WslState.NeedsRestart : WslState.Missing;
+
+    /// <summary>WSL looks for the same services of Windows. The third one is needed from Windows 11 22H2 on.</summary>
+    private static bool HasPlatform() => Native.HasService("vmcompute") && Native.HasService("HNS") && (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22621) || Native.HasService("vfpext"));
+
+    /// <summary>What WSL is asked for. The name of the Linux is the one that WSL itself takes when nobody names one.</summary>
+    internal static string[] Wanted(WslState state) => state switch { WslState.Missing or WslState.NeedsRestart => ["--install"], WslState.TooOld => ["--update"], _ => ["--install", "--distribution", "Ubuntu"] };
+
+    public async Task<bool> Get()
+    {
+        var before = State;
+        // With a window of its own. WSL asks for the right of an administrator, and the new Linux for a name and a password.
+        var how = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "wsl.exe"), Wanted(before)) { UseShellExecute = false, WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) };
+        Process window;
+        try { window = Process.Start(how)!; }
+        catch (Win32Exception error) { throw new Refusal(Codes.NoWslCame, error.Message); }
+        using (window)
+        {
+            await window.WaitForExitAsync(CancellationToken.None);
+            bool isDone = window.ExitCode is 0 or 1641 or 3010;  // The last two: it worked, and Windows has to restart.
+            isAsked |= isDone && before == WslState.Missing;
+            // The first Linux opens in that window, and whoever closes it leaves with another number. So what is there counts.
+            return isDone || Registered().Length > 0 && before != WslState.TooOld;
+        }
+    }
 
     /// <param name="program">Only a test names another program than wsl.exe.</param>
     internal static Process Start(IEnumerable<string> arguments, bool utf8 = true, string? program = null)
@@ -145,8 +179,35 @@ public sealed partial class Wsl : IWsl
         Installer.Check(target, await Installer.Run(target, ["install", Installer.Name(kit)], 1800, default));
     }
 
-    public Task Attach(string path) => Hand(path, ["--mount", path, "--vhd", "--bare"], Codes.Attach);
-    public Task Detach(string path) => Hand(path, ["--unmount", path], Codes.Detach);
+    private static readonly Ways ways = Ways.Usual;
+
+    public async Task Attach(string path)
+    {
+        ways.Forget(path);  // Of a time that ended with the PC or with WSL. They can go only while the disk is free.
+        try { await Hand(path, ["--mount", path, "--vhd", "--bare"], Codes.Attach); }
+        // Whoever asks has seen that nobody uses the file. So WSL only remembers its path from before its drive went away.
+        catch (Refusal refusal) when (refusal.Code == Codes.Held)
+        {
+            try { await Hand(path, ["--mount", ways.Next(path), "--vhd", "--bare"], Codes.Attach); }
+            catch (Exception error) when (error is Refusal or IOException or UnauthorizedAccessException or Win32Exception)
+            {
+                ways.Forget(path);
+                throw new Refusal(refusal.Code, $"{refusal.Detail} By a second name: {(error as Refusal)?.Detail ?? error.Message}", [.. refusal.Facts.Select(fact => (fact.Key, (object?)fact.Value))]);
+            }
+        }
+    }
+
+    public async Task Detach(string path)
+    {
+        try
+        {
+            foreach (string name in ways.Of(path))
+                try { await Hand(path, ["--unmount", name], Codes.Detach); return; }
+                catch (Refusal) { }  // It can be one from before. The path itself decides then.
+            await Hand(path, ["--unmount", path], Codes.Detach);
+        }
+        finally { ways.Forget(path); }
+    }
 
     public async Task Stop()
     {

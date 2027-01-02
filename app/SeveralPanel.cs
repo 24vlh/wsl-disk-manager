@@ -147,6 +147,23 @@ internal abstract class ManyPanel(MainWindow window) : SidePanel
     }
 }
 
+/// <summary>Several disks come to Linux, one after another, each at its saved place. The press before it was the yes, so it begins at once.</summary>
+internal sealed class ConnectSeveralPanel : ManyPanel
+{
+    private readonly Row[] rows;
+
+    public ConnectSeveralPanel(MainWindow window, Row[] rows) : base(window) => (this.rows, Title, HelpSubject) = (rows, Lang.Count("several.connect", rows.Length), "connect");
+
+    public async Task Begin()
+    {
+        var all = await Each(Title, rows, Lang.Say("new.stop"), done => Lang.Count("several.connectDone", done), (row, tell, stop) => Work.Connect(row.Path, null, tell, stop));
+        var bad = all.Where(item => !item.Result.Ok).ToArray();
+        foreach (var (row, result) in bad)
+            ((Stack)Body!).Children.Add(new PanelLine("disk", row.Title, Lang.Say("several.help"), new Command(Lang.Say(result.Code == Codes.NoChoice ? "do.place" : "answer.why"), () => Window.ShowWhy(row, result)).Button()) { IsBoxed = true });
+        Window.Untick([.. all.Where(item => item.Result.Ok).Select(item => item.Row.Path)]);
+    }
+}
+
 /// <summary>Several disks leave Linux, one after another. One that a program uses stays as it is.</summary>
 internal sealed class SeveralPanel : ManyPanel
 {

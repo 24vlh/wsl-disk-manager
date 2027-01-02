@@ -66,6 +66,8 @@ internal sealed class Pc : IDiskFiles, IWsl
         public HashSet<Guid> Paused = [];
         /// <summary>What the default account may do on a disk. Without an entry it may write.</summary>
         public Dictionary<Guid, string> Access = [];
+        /// <summary>Disks whose files the default account may use because the app gave it the right, with what it could do before.</summary>
+        public Dictionary<Guid, string> Given = [];
         public Dictionary<string, string[]> Folders = [];
         public HashSet<string> Others = [];
         public string? Busy;
@@ -453,8 +455,19 @@ internal sealed class Pc : IDiskFiles, IWsl
     // IWsl
 
     public WslState State { get; set; }
+    /// <summary>How far WSL comes when somebody asks for it. Null when it fails.</summary>
+    public WslState? Gets = WslState.NeedsRestart;
+    public Task<bool> Get()
+    {
+        Tick("get WSL");
+        State = Gets ?? State;
+        return Task.FromResult(Gets is not null);
+    }
     /// <summary>The setting of the PC, which other programs change too. Null when its file cannot be read.</summary>
     public bool? KeepsRunning { get; set; } = false;
+    public Limits? Limits { get; set; } = new();
+    public string SettingsFile => "settings of WSL";
+    public void SetLimits(Limits seen, Limits wanted) => Limits = wanted;
     public void SetKeepsRunning(bool on)
     {
         Tick("");
@@ -579,7 +592,7 @@ internal sealed class Helper(Pc pc, Pc.Linux linux) : ILinux
         if (pc.Stopped) throw new Cut();
         var all = images.Concat(linux.Rules.Keys).Concat(linux.Mounts.Keys).Distinct();
         return Task.FromResult(new LinuxState([.. all.Select(image => new LinuxDisk(image, pc.Seen(image) is null ? "detached" : linux.Mounts.ContainsKey(image) ? "connected" : "attached",
-            linux.Mounts.GetValueOrDefault(image), linux.Rules.GetValueOrDefault(image), Auto: linux.Auto.ContainsKey(image), Problem: linux.Mounts.ContainsKey(image) ? null : linux.Problems.GetValueOrDefault(image), Access: linux.Access.GetValueOrDefault(image, "write"), Errors: pc.Seen(image)?.Marked == true ? 1 : 0,
+            linux.Mounts.GetValueOrDefault(image), linux.Rules.GetValueOrDefault(image), Auto: linux.Auto.ContainsKey(image), Problem: linux.Mounts.ContainsKey(image) ? null : linux.Problems.GetValueOrDefault(image), Access: linux.Access.GetValueOrDefault(image, "write"), Given: linux.Given.ContainsKey(image), Errors: pc.Seen(image)?.Marked == true ? 1 : 0,
             Used: (long)(pc.Seen(image)?.Blocks.Length ?? 0) << 30, Available: (pc.Seen(image)?.Capacity ?? 0) - ((long)(pc.Seen(image)?.Blocks.Length ?? 0) << 30)) { Path = linux.Auto.GetValueOrDefault(image), Name = pc.Seen(image) is null ? null : "/dev/sd" + (char)('d' + pc.Attached.Order().ToList().FindIndex(path => pc.Files.GetValueOrDefault(path)?.Image == image)), Files = pc.Seen(image)?.Entries.Count, Empty = pc.Seen(image)?.Entries.Count == 0 })], Began: pc.Began));
     }
 
@@ -589,6 +602,16 @@ internal sealed class Helper(Pc pc, Pc.Linux linux) : ILinux
     {
         if (pc.Stopped) throw new Cut();
         return Task.FromResult(pc.Seen(image) is null ? "detached" : linux.Reaches is { } says ? says() : pc.IsCutOff(image) ? LinuxDisk.CutOff : "attached");
+    }
+    public Task LetGo(Guid image)
+    {
+        pc.Tick("");
+        if (linux.Stubborn) throw new Refusal(Codes.Busy);
+        if (!pc.IsCutOff(image)) throw new Refusal("connected");
+        foreach (var system in pc.Systems) system.Mounts.Remove(image);
+        foreach (string path in pc.CutOff.Where(item => item.Value.Image == image).Select(item => item.Key).ToArray()) pc.CutOff.Remove(path);
+        pc.Tick("let go");
+        return Task.CompletedTask;
     }
     public Task Ready(Guid image) => linux.Mounts.ContainsKey(image) ? throw new Refusal(Codes.Busy) : Task.CompletedTask;
 
@@ -711,6 +734,17 @@ internal sealed class Helper(Pc pc, Pc.Linux linux) : ILinux
         else linux.Auto.Remove(image);
         pc.Tick("auto " + on);
         return Task.FromResult(new Answer(Auto: on));
+    }
+
+    public Task<Shared> Share(DiskPart disk, bool on, Action<Progress> progress, CancellationToken cancel)
+    {
+        pc.Tick("share " + on);
+        Need(disk.Image);
+        progress(new(on ? "give" : "ungive", 1, 2));
+        cancel.ThrowIfCancellationRequested();
+        if (on) { linux.Given.TryAdd(disk.Image, linux.Access.GetValueOrDefault(disk.Image, "write")); linux.Access[disk.Image] = "write"; }
+        else if (linux.Given.Remove(disk.Image, out var before)) linux.Access[disk.Image] = before;
+        return Task.FromResult(new Shared(2, 0));
     }
 
     public Task Witness(Guid image) { pc.Tick(""); Need(image); return Task.CompletedTask; }

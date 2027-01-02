@@ -539,4 +539,85 @@ internal sealed class PlatformTests
         try { await linux.Maintain(Guid.NewGuid(), 1, null, "health", _ => { }, stop.Token); throw new InvalidOperationException("It was not stopped."); }
         catch (OperationCanceledException) { }
     }
+
+    private sealed class NoTasks : ITasks
+    {
+        public readonly Dictionary<string, string> All = [];
+        public int Wrote;
+        public string Person => "S-1-5-21-1";
+        public bool Has(string name) => All.ContainsKey(name);
+        public void Write(string name, string xml) { All[name] = xml; Wrote++; }
+        public void Remove(string name) => All.Remove(name);
+    }
+
+    public void Windows_has_one_task_as_long_as_there_are_automatic_backups()
+    {
+        string folder = Directory.CreateTempSubdirectory("task-").FullName;
+        try
+        {
+            var (tasks, day) = (new NoTasks(), new DateTime(2027, 1, 4));
+            var hourly = new Hourly(tasks, folder);
+            hourly.Keep(false, On('C', @"App\app.exe"), day);
+            Same(0, tasks.Wrote);
+            hourly.Keep(true, On('C', @"App\app.exe"), day);
+            hourly.Keep(true, On('C', @"App\app.exe"), day.AddDays(9));
+            Same((1, 1), (tasks.All.Count, tasks.Wrote));
+            True(tasks.All.Values.Single() is var said && said.Contains("PT1H") && said.Contains("LeastPrivilege") && said.Contains("--backups"), "The task is another one.");
+            // The folder of the program moved, and somebody deleted the task.
+            hourly.Keep(true, On('D', @"App\app.exe"), day);
+            tasks.All.Clear();
+            hourly.Keep(true, On('D', @"App\app.exe"), day);
+            Same((1, 3), (tasks.All.Count, tasks.Wrote));
+            hourly.Keep(false, On('D', @"App\app.exe"), day);
+            Same((0, 0), (tasks.All.Count, Directory.GetFiles(folder).Length));
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+
+    public void A_file_gets_a_second_name_each_time_and_keeps_its_first_one()
+    {
+        string folder = Directory.CreateTempSubdirectory("ways-").FullName;
+        try
+        {
+            string file = Path.Combine(folder, "work.vhdx"), other = Path.Combine(folder, "other.vhdx"), place = Path.Combine(folder, Ways.FolderName);
+            File.WriteAllText(file, "work");
+            File.WriteAllText(other, "other");
+            // The length stands for the file behind a name.
+            var ways = new Ways((name, of) => File.Copy(of, name), name => File.Exists(name) ? new FileInfo(name).Length.ToString() : null);
+            Same(0, ways.Of(file).Length);
+            string first = ways.Next(file), second = ways.Next(file), apart = ways.Next(other);
+            True(first != second && first.EndsWith(".vhdx"), "It is the same name again.");
+            Same((2, apart), (ways.Of(file).Length, ways.Of(other).Single()));
+            using (new FileStream(second, FileMode.Open, FileAccess.Read, FileShare.None)) ways.Forget(file);
+            Same(second, ways.Of(file).Single());
+            ways.Forget(file);
+            Same((0, "work"), (ways.Of(file).Length, File.ReadAllText(file)));
+            // Without the first name the second one is the last copy. Nobody may take it.
+            File.Delete(other);
+            ways.Forget(other);
+            True(File.Exists(apart), "The last name of a file was deleted.");
+            File.WriteAllText(other, "another file");
+            ways.Forget(other);
+            True(File.Exists(apart), "The name of another file was deleted.");
+            File.WriteAllText(other, "other");
+            ways.Forget(other);
+            True(!Directory.Exists(place), "The empty folder stays.");
+            bool isRefused = false;
+            try { new Ways((_, _) => throw new IOException(), _ => "1").Next(file); } catch (IOException) { isRefused = true; }
+            True(isRefused, "A drive that cannot do it says nothing.");
+            True(!Directory.Exists(place), "A drive that cannot do it keeps an empty folder.");
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+
+    public void What_this_PC_lacks_is_named_and_asked_for()
+    {
+        foreach (var (version, hasLinux, hasPlatform, isAsked, state, words) in new[]
+        {
+            ("2.6.1.0", true, false, false, WslState.Ready, "--install --distribution Ubuntu"), ("2.6.1.0", false, true, false, WslState.Ready, "--install --distribution Ubuntu"),
+            ("2.6.1.0", false, false, false, WslState.Missing, "--install"), ("2.6.1.0", false, false, true, WslState.NeedsRestart, "--install"), ((string?)null, false, false, true, WslState.NeedsRestart, "--install"),
+            (null, false, false, false, WslState.Missing, "--install"), (null, true, true, true, WslState.TooOld, "--update")
+        })
+            Same((state, words), (Wsl.StateOf(version, hasLinux, () => hasPlatform, isAsked), string.Join(' ', Wsl.Wanted(Wsl.StateOf(version, hasLinux, () => hasPlatform, isAsked)))));
+    }
 }

@@ -339,6 +339,57 @@ internal sealed class ConnectionTests
         world.Pc.Open(world.Debian);
     }
 
+    public async Task A_disk_is_connected_at_the_opening_only_when_somebody_wants_it()
+    {
+        using var world = new World(auto: false);
+        Ok(await world.Engine.Connect(Other, world.Debian.Info.Id, "/other", false, isMoved: true));
+        Ok(await world.Engine.Disconnect(Other));
+        Ok(await world.Engine.Disconnect(Main));
+        Same(0, (await world.Engine.ConnectThese(disk => disk.Opens)).Disks.Length);
+        world.Engine.SetOpens(Other, true);
+        var back = await world.Engine.ConnectThese(disk => disk.Opens);
+        Same((1, true, State.Connected, State.Off), (back.Disks.Length, back.Disks[0].Result.Ok, (await View(world, Other)).State, (await View(world, Main)).State));
+        // It is there already, and nothing happens to it.
+        Same(true, (await world.Engine.ConnectThese(disk => disk.Opens)).Disks.Single().Result.Ok);
+        // The two wishes are apart: this one brings nothing back after a restart.
+        Same(false, (await View(world, Other)).Returns == true);
+        Ok(await world.Engine.Disconnect(Other));
+        // What somebody wants for a disk goes along when its file moves.
+        world.Engine.SetGroup(Other, "Work");
+        Ok(await world.Engine.Move(Other, On('C', @"Store\other.vhdx")));
+        var moved = world.Engine.Disks.Single(disk => disk.Path.EndsWith(@"Store\other.vhdx", StringComparison.OrdinalIgnoreCase));
+        Same((true, "Work"), (moved.Opens, moved.Group));
+    }
+
+    public async Task A_shortcut_names_disks_and_groups_and_never_guesses()
+    {
+        using var world = new World(auto: false);
+        Ok(await world.Engine.Connect(Other, world.Debian.Info.Id, "/other", false, isMoved: true));
+        world.Engine.SetGroup(Main, "Shop");
+        world.Engine.SetGroup(Other, "shop ");
+        var list = world.Engine.Disks;
+        string Said(params string[] words) => StartOrder.Read(words)!.Pick(list) is var (disks, unknown) ? string.Join(",", disks.Select(disk => Path.GetFileNameWithoutExtension(disk.Path.Split('\\')[^1]))) + "|" + string.Join(",", unknown) : "";
+        Same(null, StartOrder.Read(["--quiet"]));
+        Same(2, Said("--connect", "SHOP").Split('|')[0].Split(',').Length);
+        Same("other|nothing", Said("--connect", "OTHER", "nothing", "--no-window"));
+        Same("other|", Said("--connect", Other, Other));
+        Same("|", Said("--connect"));
+        // What a shortcut says finds the same disks again.
+        Same("--connect \"Shop\"", StartOrder.Behind(list, list, "Shop"));
+        Same("--connect \"other\"", StartOrder.Behind([.. list.Where(disk => disk.Path == Other)], list));
+        // A name that two things have would find neither, so the whole path stands there.
+        SavedDisk[] twins = [.. list.Select(disk => disk with { Group = "other", Title = "one" })];
+        Same($"--connect \"{Other}\"", StartOrder.Behind([.. twins.Where(disk => disk.Path == Other)], twins));
+        // A disk and a group with one name: neither.
+        list = [.. list.Select(disk => disk with { Group = "other" })];
+        Same("|other", Said("--connect", "other"));
+        // Two disks with one name: neither, because the wrong one could be connected.
+        list = [.. list.Select(disk => disk with { Title = "same", Group = null })];
+        Same("|same", Said("--connect", "same"));
+        Same((true, false), (StartOrder.Read(["--connect", "a", "--no-window"])!.IsSilent, StartOrder.Read(["--connect"])!.IsSilent));
+        await Task.CompletedTask;
+    }
+
     public async Task While_paused_nothing_comes_back_and_no_wish_is_lost()
     {
         using var world = new World(auto: true);
@@ -456,6 +507,81 @@ internal sealed class ConnectionTests
             world.Ubuntu.Access[world.Pc.Files[Main].Image] = access;
             Same(state, (await View(world, Main)).State);
         }
+    }
+
+    public async Task Access_to_closed_files_is_given_and_taken_back()
+    {
+        using var world = new World();
+        var image = world.Pc.Files[Main].Image;
+        world.Ubuntu.Access[image] = "none";
+        Same(State.Closed, (await View(world, Main)).State);
+        Ok(await world.Engine.Share(Main, true));
+        Same((State.Connected, true), (await View(world, Main)) is var open ? (open.State, open.Linux!.Given) : default);
+        Ok(await world.Engine.Share(Main, true));  // Once more changes nothing of the way back.
+        Ok(await world.Engine.Share(Main, false));
+        Same((State.Closed, false), (await View(world, Main)) is var closed ? (closed.State, closed.Linux!.Given) : default);
+        using var stop = new CancellationTokenSource();
+        Same(End.Stopped, (await world.Engine.Share(Main, true, step => { if (step.Step == "give") stop.Cancel(); }, stop.Token)).End);
+        Same(State.Closed, (await View(world, Main)).State);
+        Ok(await world.Engine.Disconnect(Main));
+        Same((End.Refused, "missing"), (await world.Engine.Share(Main, true)) is var away ? (away.End, away.Code) : default);
+        world.Clean();
+    }
+
+    public void Only_a_newer_version_is_told_and_a_finished_one_hears_of_no_try_out()
+    {
+        const string said = """[{"tag_name":"v1.1.0-rc.10","prerelease":true},{"tag_name":"v1.1.0-rc.9","prerelease":true},{"tag_name":"v1.0.1"},{"tag_name":"v2.0.0","draft":true},{"tag_name":"v1.0.0"},{"tag_name":"test"},{}]""";
+        Same("1.0.1", App.Versions.Newest(said, "1.0.0"));
+        Same("1.1.0-rc.10", App.Versions.Newest(said, "1.0.0-rc.2"));
+        Same("1.1.0-rc.10", App.Versions.Newest(said, "1.1.0-rc.2+abc"));
+        Same(null, App.Versions.Newest(said, "1.0.1"));
+        Same(null, App.Versions.Newest("[]", "1.0.0"));
+        // A finished version comes after its own try-outs.
+        True(App.Versions.Compare("1.0.0", "1.0.0-rc.9") > 0 && App.Versions.Compare("1.0.0-rc.2.build.1", "1.0.0-rc.2") > 0, "The order of versions is wrong.");
+        try { App.Versions.Newest("""{"message":"limit"}""", "1.0.0"); }
+        catch (System.Text.Json.JsonException) { return; }
+        True(false, "An answer without a list was taken for no news.");
+    }
+
+    // The settings of WSL
+
+    public void The_limits_of_WSL_change_only_what_the_person_changed()
+    {
+        string folder = Directory.CreateTempSubdirectory("limits-").FullName, file = Path.Combine(folder, "settings");
+        try
+        {
+            var settings = new WslSettings(file);
+            Same(new Limits(), settings.Limits);
+            // The first value makes the file, and taking it back leaves none.
+            settings.SetLimits(new(), new("8GB"));
+            Same("[wsl2]\r\nmemory=8GB\r\n", File.ReadAllText(file));
+            settings.SetLimits(new("8GB"), new());
+            True(!File.Exists(file), "An empty file is left.");
+            foreach (string kept in Directory.GetFiles(folder, "*.backup-*")) File.Delete(kept);
+
+            const string own = "# mine\n[wsl2]\nMemory = 6500MB # for the tests\nswapFile=x\nprocessors=4\n[experimental]\nsparseVhd=true\n";
+            File.WriteAllText(file, own);
+            var seen = settings.Limits!;
+            Same(new Limits("6500MB", "4"), seen);
+            settings.SetLimits(seen, seen with { Processors = null, Swap = "0", Network = "mirrored" });
+            Same("# mine\n[wsl2]\nnetworkingMode=mirrored\nswap=0\nMemory = 6500MB # for the tests\nswapFile=x\n[experimental]\nsparseVhd=true\n", File.ReadAllText(file));
+            Same(own, File.ReadAllText(Directory.GetFiles(folder, "*.backup-*").Single()));
+
+            // Another program changes the file while the person still looks at the old values.
+            seen = settings.Limits!;
+            File.WriteAllText(file, File.ReadAllText(file).Replace("swap=0", "swap=2GB"));
+            settings.SetLimits(seen, seen with { Memory = "10GB" });
+            Same(new Limits("10GB", null, "2GB", "mirrored"), settings.Limits);
+            string before = File.ReadAllText(file);
+            try { settings.SetLimits(seen, seen with { Swap = "4GB" }); True(false, "It wrote over the value of another program."); }
+            catch (Refusal refusal) { Same(Codes.SettingsChanged, refusal.Code); }
+            Same(before, File.ReadAllText(file));
+
+            File.WriteAllBytes(file, [0xff, 0xfe, 0x5b, 0]);
+            Same(null, settings.Limits);
+        }
+        finally { Directory.Delete(folder, true); }
+        Same((8, 2, 0, (int?)null, (int?)null), (Limits.Whole("8GB"), Limits.Whole("2048MB"), Limits.Whole("0"), Limits.Whole("6500MB"), Limits.Whole("many")));
     }
 
     // The setting that keeps WSL running

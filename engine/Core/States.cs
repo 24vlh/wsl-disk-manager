@@ -43,6 +43,8 @@ public sealed record DiskView(SavedDisk Disk, DiskFile File, State State, string
     public bool IsForeign => Linux is { IsConnected: true, Rule: null };
     /// <summary>What Linux noted when it should have brought this disk back at its start and could not. Null when nothing like that happened.</summary>
     public string? NotBack => State == State.Off && Linux is { Auto: true, Problem: { Length: > 0 } why } ? why : null;
+    /// <summary>Its automatic backups, or null without any.</summary>
+    public BackupPlan? Plan { get; init; }
     /// <summary>The programs that have something open on a connected disk.</summary>
     public Holder[] Holders { get; init; } = [];
     /// <summary>The Windows drive is nearly full. A disk that cannot grow any more loses what Linux writes.</summary>
@@ -113,7 +115,7 @@ public sealed partial class Engine
     {
         var saved = data.Disks;
         var works = data.Works;
-        var pause = data.Pause;
+        var (pause, plans) = (data.Pause, data.Plans);
         var all = await wsl.Distributions(cancel);
         var images = saved.Select(disk => disk.Image).Distinct().ToArray();
         var answers = await Task.WhenAll(all.Where(item => item is { Version: 2, Running: true }).Select(item => Ask(item, images, cancel)));
@@ -147,7 +149,7 @@ public sealed partial class Engine
             bool? returns = linux is { Auto: true } ? true : isOnce || pause.Since is not null ? data.Returns(row.Disk.Image) ?? (row.Disk.Connected && !isOnce ? false : null) : linux is { Rule: not null } ? false : data.Returns(row.Disk.Image);
             return new DiskView(row.Disk, row.File, state, code, linux, home, work, row.Room)
             {
-                Home = choice, LinuxName = all.FirstOrDefault(item => item.Id == choice.Distribution)?.Name ?? data.LinuxName(choice.Distribution), IsOnce = isOnce, Returns = returns, Holders = [.. answers.SelectMany(answer => answer.Holders).Where(item => item.Image == row.Disk.Image).SelectMany(item => item.Programs)]
+                Home = choice, LinuxName = all.FirstOrDefault(item => item.Id == choice.Distribution)?.Name ?? data.LinuxName(choice.Distribution), IsOnce = isOnce, Returns = returns, Plan = plans.GetValueOrDefault(row.Disk.Image), Holders = [.. answers.SelectMany(answer => answer.Holders).Where(item => item.Image == row.Disk.Image).SelectMany(item => item.Programs)]
             };
         }).ToArray();
         var others = seen.Where(item => item.Disk.IsAttached && !images.Contains(item.Disk.Image)).OrderByDescending(item => item.Disk.IsConnected).DistinctBy(item => item.Disk.Image).ToArray();

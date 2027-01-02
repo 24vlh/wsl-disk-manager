@@ -19,6 +19,7 @@ public sealed class MainWindow : AppShell
     private readonly Filter connected, off, waits;
     private readonly FilterBar filters;
     private readonly SelectionBar ticked;
+    private readonly Command groups;
     private readonly ListPage page;
     private Seen? seen;
     private int looks, newest;
@@ -54,7 +55,7 @@ public sealed class MainWindow : AppShell
     public MainWindow(AppStarted app, IDiskWork work) : base("WSL Disk Manager", BitmapFrame.Create(new Uri("pack://application:,,,/WSL Disk Manager;component/App.ico")))
     {
         (App, Work) = (app, AskingWork.Around(work, (lack, stop) => InstallPanel.Ask(this, lack, stop)));
-        list.AddColumn(Lang.Say("column.disk"), _ => new RecordTitle("disk"), (cell, row) => (cell.Title, cell.Detail, cell.ToolTip) = (row.Title, row.IsCompact ? "" : row.Place, row.Path)).Width = 1.2;
+        list.AddColumn(Lang.Say("column.disk"), _ => new RecordTitle("disk"), (cell, row) => (cell.Title, cell.Detail, cell.ToolTip) = (row.Title, row.IsCompact ? "" : row.Place, row.Path)).Width = 1.4;
         var linux = list.AddColumn(Lang.Say("column.linux"), _ => new RowState(), (cell, row) =>
         {
             (cell.State, cell.Label, cell.Detail) = (row.Tone, row.Linux, row.IsCompact ? "" : row.LinuxDetail);
@@ -64,12 +65,12 @@ public sealed class MainWindow : AppShell
             // It is stopped in its panel, which the button of the row opens again.
             cell.Follow(turn is null or StepState.Running or StepState.Stopping ? job : null, Lang.Say(row.Next == Do.Show ? "row.moving" : "row.working"), canStop: false);
         });
-        linux.Width = 1.4;
+        linux.Width = 1.6;
         // In the smallest window it goes under the name. Beside it both would break in the middle of a word.
         linux.StackBelow = 520;
         // Calm on purpose: a disk that is in use is the normal case, not a warning.
         var away = list.AddText(Lang.Say("column.away"), row => row.AwayDetail.Length > 0 && !row.IsCompact ? Lang.Say("away.why", row.Away, row.AwayDetail) : row.Away);
-        away.Width = 1.4;
+        away.Width = 1.25;
         // Beside a panel in a small window the name of a disk file needs this room more.
         away.HideBelow = 620;
         var room = list.AddText(Lang.Say("column.free"), row => row.Free);
@@ -77,6 +78,11 @@ public sealed class MainWindow : AppShell
         room.HideBelow = 900;
         list.AddStep(row => row.Next == Do.None ? null : new NextStep(Way(row.Next), () => Next(row.Path), row.Next != Do.Show && Jobs.IsHeld(row.Path) ? Lang.Say("menu.working") : null),
             [.. Enum.GetValues<Do>().Where(next => next != Do.None).Select(Way)]);
+        // People open the files of a connected disk more than anything else, so one press does it. Without room both are the first lines of the menu.
+        var shows = list.AddActions(
+            new RowAction<Row>("openFolder", Lang.Say("menu.open"), row => Work.ShowFolder(Linux(row), Folder(row))) { Shows = row => row.IsConnected },
+            new RowAction<Row>("terminal", Lang.Say("menu.terminal"), row => Work.ShowTerminal(Linux(row), Folder(row))) { Shows = row => row.IsConnected });
+        shows.HideBelow = 760;
         list.AddMenu(row => Lang.Say("row.more", row.Title), Others);
         list.Hint = row => row.Hint;
         list.Chosen += row => ShowDisk(row, Show);
@@ -102,9 +108,15 @@ public sealed class MainWindow : AppShell
         filters = FilterBar.OneOf(all, connected, off, waits);
         search.TextChanged += (_, _) => Fill();
         filters.Changed += Fill;
-        ticked = list.SelectionBar(count => Lang.Count("list.chosen", count), new Command(Lang.Say("list.backup"), BackUpSeveral, "backup"), new Command(Lang.Say("do.disconnect"), DisconnectSeveral, "detachDisk"));
-        var tools = new Ends(Words.Title(Lang.Say("disks")), new Cluster(new SplitButton(quick, [open, find, restore], Look.Main), add.Button(), new MenuButton(Lang.Say("list.menu"), More)));
+        ticked = list.SelectionBar(count => Lang.Count("list.chosen", count), new Command(Lang.Say("do.connect"), ConnectSeveral, "attachDisk"), new Command(Lang.Say("do.disconnect"), DisconnectSeveral, "detachDisk"),
+            new Command(Lang.Say("list.backup"), BackUpSeveral, "backup"), new Command(Lang.Say("menu.group"), () => { Open(new GroupPanel(this, [.. All().Where(row => list.Ticked.Contains(row.Path))])); }, "grid"),
+            new Command(Lang.Say("shortcut.menu"), () => { Open(new ShortcutPanel(this, [.. All().Where(row => list.Ticked.Contains(row.Path))])); }, "link"));
+        groups = new Command(Lang.Say("groups"), () => OpenFresh(() => new GroupsPanel(this), panel => panel.Draw()), "grid");
+        // In a narrow window it stays a line in the menu beside it, as the symbols of a row do. Otherwise that menu would stand alone in a line of its own.
+        var looks = new Border { Child = again.SymbolButton() };
+        var tools = new Ends(Words.Title(Lang.Say("disks")), new Cluster(new SplitButton(quick, [open, find, restore], Look.Main), add.Button(), groups.Button(), looks, new MenuButton(Lang.Say("list.menu"), More)));
         page = new ListPage(list) { Tools = new Stack(tools, answer, search) };
+        page.SizeChanged += (_, _) => looks.Visibility = page.ActualWidth < 500 ? Visibility.Collapsed : Visibility.Visible;
 
         var place = AddPage(Lang.Say("disks"), () => page);
         place.HelpSubject = "start";
@@ -125,8 +137,18 @@ public sealed class MainWindow : AppShell
         foreach (var command in general) Commands.Add(command);
         answer.Run(Lang.Say("answer.look"));
         // It reads its own list and what Linux shows now. It looks for nothing: that begins only with the person.
-        Loaded += async (_, _) => await Refresh();
+        Loaded += async (_, _) =>
+        {
+            await Refresh();
+            // In another language the window is made again, and then nobody opened the app.
+            if (Work.HasBegun) return;
+            Work.HasBegun = true;
+            await Begin();
+            if (Work.Preferences.LooksForVersions) await LookForVersion(false);
+        };
         Activated += (_, _) => LookAgain(isBack: true);
+        // A shortcut brings the open window to the front, and this is what it came for.
+        Activated += async (_, _) => { if (Work.HasBegun && seen is not null && Work.Asked() is { } order) await Follow(order); };
         timer.Tick += (_, _) => LookAgain(isBack: false);
         timer.Start();
         Closed += (_, _) => timer.Stop();
@@ -145,7 +167,7 @@ public sealed class MainWindow : AppShell
     /// <summary>What the button of a row says.</summary>
     internal static string Way(Do next) => Lang.Say(next switch
     {
-        Do.Connect => "do.connect", Do.Show => "do.show", Do.GoOn => "do.goOn", Do.PutBack => "do.putBack", Do.Repair => "do.repair", Do.Find => "do.find", Do.Place => "do.place", Do.Choose => "do.choose", Do.Free => "do.free", Do.Keep => "inside.keep", Do.Restart => "restart.wsl", _ => "do.disconnect"
+        Do.Connect => "do.connect", Do.Show => "do.show", Do.GoOn => "do.goOn", Do.PutBack => "do.putBack", Do.Repair => "do.repair", Do.Backups => "do.backups", Do.Find => "do.find", Do.Place => "do.place", Do.Choose => "do.choose", Do.Free => "do.free", Do.Keep => "inside.keep", _ => "do.disconnect"
     });
 
     /// <summary>The menu of the page: what belongs to all disks, and how the list looks.</summary>
@@ -263,11 +285,57 @@ public sealed class MainWindow : AppShell
         else Open(new BackUpSetPanel(this, fit, [.. list.Ticked]));
     }
 
-    private void DisconnectSeveral()
+    /// <summary>What a shortcut asks for, or else the disks that somebody wants whenever the app opens. Those wait while everything is paused.</summary>
+    private async Task Begin()
     {
-        Row[] fit = [.. All().Where(row => list.Ticked.Contains(row.Path) && !Jobs.IsHeld(row.Path) && Rows.IsHeld(View(row)) && Stopped(row) is null)];
+        if (Work.Asked() is { } order) await Follow(order);
+        else if (seen is { Overview.Pause.Since: null } && All().Where(row => !row.IsConnected && View(row).Disk.Opens).ToArray() is { Length: > 0 } rows) await ConnectAll(rows, isAsked: false);
+    }
+
+    private async Task Follow(StartOrder order)
+    {
+        if (seen is null) return;
+        var (disks, unknown) = order.Pick([.. seen.Overview.Disks.Select(view => view.Disk)]);
+        if (unknown.Length > 0)
+        {
+            Tell(Outcome.Warning, Lang.Say("shortcut.unknown", string.Join(", ", unknown)), null, Lang.Say("shortcut.unknownIs"));
+            return;
+        }
+        Row[] away = [.. All().Where(row => !row.IsConnected && disks.Any(disk => disk.Path == row.Path))];
+        if (away.Length > 0) await ConnectAll(away);
+        else Tell(Outcome.Verified, Lang.Say("shortcut.there"));
+    }
+
+    /// <summary>One press connects them, one after another. Each says how it went.</summary>
+    private Task ConnectSeveral() => ConnectAll([.. All().Where(row => list.Ticked.Contains(row.Path))]);
+
+    internal async Task ConnectAll(Row[] rows, bool isAsked = true)
+    {
+        Row[] fit = [.. rows.Where(row => !Jobs.IsHeld(row.Path) && row.Next is Do.Connect or Do.Place or Do.Choose)];
+        if (fit.Length == 0)
+        {
+            if (isAsked) Tell(Outcome.Information, Lang.Say("several.noneAway"));
+            return;
+        }
+        var panel = new ConnectSeveralPanel(this, fit);
+        if (Open(panel)) await panel.Begin();
+    }
+
+    internal void DisconnectAll(Row[] rows)
+    {
+        Row[] fit = [.. rows.Where(row => !Jobs.IsHeld(row.Path) && Rows.IsHeld(View(row)) && Stopped(row) is null)];
         if (fit.Length > 0) Open(new SeveralPanel(this, fit));
         else Tell(Outcome.Information, Lang.Say("several.noneConnected"));
+    }
+
+    internal SavedDisk[] Saved => seen is null ? [] : [.. seen.Overview.Disks.Select(view => view.Disk)];
+
+    /// <summary>The disks that belong together, by the name of their group.</summary>
+    internal (string Name, Row[] Rows)[] Groups => seen is null ? [] : [.. All().Where(row => row.Group.Length > 0).GroupBy(row => row.Group, StringComparer.CurrentCultureIgnoreCase).OrderBy(group => group.Key, StringComparer.CurrentCultureIgnoreCase).Select(group => (group.Key, group.ToArray()))];
+
+    private void DisconnectSeveral()
+    {
+        DisconnectAll([.. All().Where(row => list.Ticked.Contains(row.Path))]);
     }
 
     /// <summary>What was done has no tick any more. What is left can be tried again.</summary>
@@ -394,7 +462,7 @@ public sealed class MainWindow : AppShell
         if (nothing.Page is { } same && nothing.InLinux == inLinux) return same;
         LineButton[] ways = [new(open, Lang.Say("none.open")), new(new Command(Lang.Say("none.new"), NewDisk, "add"), Lang.Say("none.newIs")), new(find, Lang.Say("none.find")), new(restore, Lang.Say("none.restore"))];
         if (inLinux > 0) ways = [new(inside, Lang.Count("none.inside", inLinux)), .. ways];
-        nothing = (inLinux, new("disk", Lang.Say("none.title"), Lang.Say("none.text"), new ActionCards(ways), Words.Small(Lang.Say("none.drop"))));
+        nothing = (inLinux, new("disk", Lang.Say("none.title"), Lang.Say("none.why") + "\n\n" + Lang.Say("none.text"), new ActionCards(ways), Words.Small(Lang.Say("none.drop"))));
         return nothing.Page!;
     }
 
@@ -406,8 +474,7 @@ public sealed class MainWindow : AppShell
         foreach (var command in new[] { several, prepare }) command.Off = lacks.Length > 0 ? Lang.Say(lacks) : HasDisks ? null : Lang.Say("list.none");
         back.IsHidden = Work.Waiting is null;
         // Without a disk there is nothing to say about them.
-        list.Empty = lacks.Length == 0 ? Nothing() : new EmptyPage("terminal", Lang.Say(lacks), Lang.Say(lacks + "Text", Install.Replace(' ', '\u00a0').Replace('-', '\u2011')),
-            new CopyButton(Install, () => Install, Lang.Say("wsl.copy")), new Command(Lang.Say("refresh"), Refresh).Button());
+        list.Empty = lacks.Length == 0 ? Nothing() : Lacking(lacks);
         answer.Visibility = seen.Overview.Disks.Length > 0 ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
         bool hasSearch = seen.Overview.Disks.Length > 0 && (HasLongList || Work.Preferences.HasSearch);
         search.Visibility = hasSearch ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
@@ -418,8 +485,14 @@ public sealed class MainWindow : AppShell
             filters.Clear();
         }
         page.Filters = hasSearch ? filters : null;
-        list.CanTick = hasSearch;
-        page.Selection = hasSearch ? ticked : null;
+        // With two disks there is something to do for both of them in one go.
+        bool canTick = seen.Overview.Disks.Length > 1;
+        list.CanTick = canTick;
+        page.Selection = canTick ? ticked : null;
+        bool hasGroups = seen.Overview.Disks.Any(view => view.Disk.Group is not null);
+        groups.IsHidden = !hasGroups;
+        list.GroupBy(hasGroups ? row => row.Group.Length > 0 ? row.Group : Lang.Say("groups.none") : null,
+            (one, other) => one.Group.Length == 0 || other.Group.Length == 0 ? other.Group.Length.CompareTo(one.Group.Length) : string.Compare(one.Group, other.Group, StringComparison.CurrentCultureIgnoreCase));
         Fill();
         Renewed?.Invoke();
         var going = Going();
@@ -452,7 +525,7 @@ public sealed class MainWindow : AppShell
         bool names = kind == Verdict.Yes && next == Do.None && seen.OldNames > 0;
         var way = next switch
         {
-            Do.GoOn or Do.PutBack or Do.Repair or Do.Find or Do.Choose or Do.Free or Do.Restart => new Command(Way(next), () => Next(path)),
+            Do.GoOn or Do.PutBack or Do.Repair or Do.Backups or Do.Find or Do.Choose or Do.Free => new Command(Way(next), () => Next(path)),
             Do.Keep => new Command(Way(next), () => Keep(path)),
             // The drive is nearly full, and the quickest help is another drive.
             Do.Show => new Command(Lang.Say("menu.move"), () => Move(All().First(row => row.Path == path))) { Off = Jobs.IsHeld(path) ? Lang.Say("menu.working") : null },
@@ -499,8 +572,12 @@ public sealed class MainWindow : AppShell
         [
             .. !asks ? Array.Empty<Command?>() : row.IsAway ? [new(Lang.Say("do.connect"), () => Connect(row), "attachDisk"), null] : [new(Lang.Say("do.disconnect"), () => TakeAway(row), "detachDisk"), null],
             new(Lang.Say("menu.open"), () => Work.ShowFolder(Linux(row), Folder(row)), "openFolder") { Off = Rows.IsShown(view) ? null : Lang.Say("menu.notConnected") },
+            new(Lang.Say("menu.terminal"), () => Work.ShowTerminal(Linux(row), Folder(row)), "terminal") { Off = Rows.IsShown(view) ? null : Lang.Say("menu.notConnected") },
             new(Lang.Say("menu.how"), () => How([row.Path]), "adjustments") { Off = CannotChoose(row) },
+            View(row).State == State.CutOff ? new Command(Lang.Say("restart.wsl"), () => RestartWsl(row), "refresh") : null,
             new(Lang.Say("menu.file"), () => Work.ShowFile(row.Path), "search") { Off = away },
+            new(Lang.Say("menu.group"), () => { Open(new GroupPanel(this, [row])); }, "grid"),
+            new(Lang.Say("shortcut.menu"), () => { Open(new ShortcutPanel(this, [row])); }, "link"),
             null,
             new(Lang.Say("menu.copy"), () => { Open(new CopyPanel(this, Source.Of(row))); }, "copy") { Off = CannotTake(row) },
             new(Lang.Say("menu.inside"), () => { Open(new InsidePanel(this, Source.Of(row))); }, "archive") { Off = CannotTake(row) },
@@ -625,8 +702,33 @@ public sealed class MainWindow : AppShell
     internal string Folder(Row row) => View(row) is var view ? view.Linux?.Folder ?? view.Disk.Mount ?? "/" + EngineWork.Plain(row.Title) : "";
 
     /// <summary>What WSL lacks on this PC, as the key of its words. Empty when it is ready.</summary>
-    private string WslWords => seen!.Wsl switch { Wsl.Missing => "wsl.missing", Wsl.TooOld => "wsl.old", Wsl.NoLinux => "wsl.none", _ => "" };
+    private string WslWords => seen!.Wsl switch { Wsl.Missing => "wsl.missing", Wsl.TooOld => "wsl.old", Wsl.NoLinux => "wsl.none", Wsl.NeedsRestart => "wsl.restart", _ => "" };
     private string Install => seen!.Wsl == Wsl.TooOld ? "wsl --update" : "wsl --install";
+
+    private bool isGetting;
+    private Problem? notGot;
+
+    /// <summary>What stands in place of the list on a PC that cannot use a disk yet, with the one step that helps.</summary>
+    private EmptyPage Lacking(string lacks)
+    {
+        if (isGetting) return new EmptyPage("terminal", Lang.Say("wsl.runs"), Lang.Say("wsl.runsText")) { IsRunning = true };
+        var again = new Command(Lang.Say("refresh"), Refresh);
+        if (seen!.Wsl == Wsl.NeedsRestart) return new EmptyPage("refresh", Lang.Say(lacks), Lang.Say(lacks + "Text"), again.Button(Look.Main));
+        var page = new EmptyPage("terminal", Lang.Say(lacks), notGot?.Message ?? Lang.Say(lacks + "Text"), new Command(Lang.Say(lacks + "Get"), GetWsl).Button(Look.Main), again.Button(),
+            new CopyButton(Install, () => Install, Lang.Say("wsl.copy")));
+        return page;
+    }
+
+    private async Task GetWsl()
+    {
+        (isGetting, notGot) = (true, null);
+        Draw();
+        try { if (await Work.GetWsl() is { Ok: false } refused) notGot = new Problem(refused); }
+        finally { isGetting = false; }
+        await Refresh();
+        Draw();
+    }
+
     internal bool HasDisks => seen is { Overview.Disks.Length: > 0 };
     internal Holder[] Users(Row row) => seen!.Overview.Disks.FirstOrDefault(view => view.Disk.Path == row.Path)?.Holders ?? [];
     /// <summary>The disk that has this name already, in any folder.</summary>
@@ -658,10 +760,10 @@ public sealed class MainWindow : AppShell
             case Do.GoOn: ShowStopped(row); break;
             case Do.PutBack: _ = PutBackNewest(row); break;
             case Do.Repair: _ = Repair(row); break;
+            case Do.Backups: _ = Backups(row); break;
             case Do.Show: Open(moves[path]); break;
             case Do.Find: _ = Find(); break;
             case Do.Disconnect: _ = TakeAway(row); break;
-            case Do.Restart: _ = RestartWsl(row); break;
         }
     }
 
@@ -694,6 +796,8 @@ public sealed class MainWindow : AppShell
         if (failed is { } bad) ShowProblem(row, bad.Place, bad.Why, more);
         return job.State == JobState.Done;
     }
+
+    internal void ShowWhy(Row row, Result refused) => ShowProblem(row, null, new Problem(refused));
 
     /// <summary>Why a disk is not connected. A folder that is taken and a choice that is missing are answered in the panel that asks for them.</summary>
     private void ShowProblem(Row row, LinuxPlace? place, Problem why, string[]? more = null)
@@ -861,6 +965,20 @@ public sealed class MainWindow : AppShell
         return line;
     }
 
+    /// <summary>At the start only good news is told. Who pressed hears every answer.</summary>
+    private async Task LookForVersion(bool isAsked)
+    {
+        string? newer;
+        try { newer = await Work.NewerVersion(App.Options.Version, CancellationToken.None); }
+        catch (Exception error) when (error is System.Net.Http.HttpRequestException or OperationCanceledException or System.Text.Json.JsonException)
+        {
+            if (isAsked) Tell(Outcome.Warning, Lang.Say("version.silent"), new Command(Lang.Say("settings.releasesVerb"), () => Outside.Web(Releases)), error.Message);
+            return;
+        }
+        if (newer is not null) Tell(Outcome.Information, Lang.Say("version.newer", newer), new Command(Lang.Say("version.see"), () => Outside.Web($"{Releases}/tag/v{newer}")));
+        else if (isAsked) Tell(Outcome.Verified, Lang.Say("version.newest", App.Options.Version), new Command(Lang.Say("settings.releasesVerb"), () => Outside.Web(Releases)));
+    }
+
     private SidePanel Settings()
     {
         var first = Work.First;
@@ -879,8 +997,9 @@ public sealed class MainWindow : AppShell
                 .Add(Lang.Say("settings.view"), SettingsPage.Look(App), SettingsPage.Accent(App), SettingsPage.TextSize(App), SettingsPage.LanguageChoice(App), SettingsPage.Place(App))
                 .Add(Lang.Say("settings.disks"), disks, backups, back)
                 .Add(Lang.Say("settings.new"), SettingLine.Switch("restart", Lang.Say("new.returns"), Lang.Say("settings.returns"), () => Work.Preferences.Returns, on => Work.Preferences = Work.Preferences with { Returns = on }))
-                .Add(Lang.Say("settings.linux"), new SettingLine("folder", Lang.Say("old.title"), Lang.Say("settings.names"), new Command(Lang.Say("answer.showNames"), Names).Button()))
-                .Add(App.Options.Name, SettingsPage.Kept(App), new SettingLine("revision", Lang.Say("settings.releases"), Lang.Say("settings.releasesIs"), new Command(Lang.Say("settings.releasesVerb"), () => Outside.Web(Releases)).Button()), SettingsPage.About(App))
+                .Add(Lang.Say("settings.linux"), new SettingLine("adjustments", Lang.Say("limits.title"), Lang.Say("limits.settings"), new Command(Lang.Say("limits.verb"), () => Open(new LimitsPanel(this))).Button()), new SettingLine("folder", Lang.Say("old.title"), Lang.Say("settings.names"), new Command(Lang.Say("answer.showNames"), Names).Button()))
+                .Add(App.Options.Name, SettingsPage.Kept(App), new SettingLine("revision", Lang.Say("settings.releases"), Lang.Say("settings.releasesIs"), new Command(Lang.Say("version.now"), () => LookForVersion(true)).Button()),
+                    SettingLine.Switch("globe", Lang.Say("version.starts"), Lang.Say("version.startsIs"), () => Work.Preferences.LooksForVersions, on => Work.Preferences = Work.Preferences with { LooksForVersions = on }), SettingsPage.About(App))
         };
     }
 }

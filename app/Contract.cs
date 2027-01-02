@@ -49,10 +49,23 @@ public interface IDiskWork
     /// <summary>Connects every disk now that comes back after a restart. Each one gets an answer of its own.</summary>
     Task<Returned> BringBack(Action<Progress>? progress = null, CancellationToken cancel = default);
 
+    /// <summary>Installs what this PC lacks for its first disk, in a window of WSL itself. It ends when that window is closed.</summary>
+    Task<Result> GetWsl();
+
     /// <summary>Whether WSL keeps running while nobody uses it. This PC has one such setting for every Linux, and other programs change it too. Null when it cannot be read.</summary>
     bool? KeepsRunning { get; }
     /// <summary>It counts from the next start of WSL.</summary>
     Task<Result> SetKeepsRunning(bool on);
+    /// <summary>What WSL may take of this PC. Null when its settings cannot be read.</summary>
+    Limits? Limits { get; }
+    string SettingsFile { get; }
+    Task<Result> SetLimits(Limits seen, Limits wanted);
+    /// <summary>What this PC has: memory in whole GB, and processors.</summary>
+    (int Memory, int Processors) Pc { get; }
+    /// <summary>Opens the settings of WSL in the editor of Windows, which offers to make the file when there is none.</summary>
+    void OpenSettings();
+    /// <summary>A newer version than this one, or null. It asks GitHub.</summary>
+    Task<string?> NewerVersion(string mine, CancellationToken cancel);
 
     /// <summary>The file of a disk that something else connected, when it lies in a folder that the list knows already. Null when the person has to choose it.</summary>
     Task<string?> FileOf(LinuxDisk disk, CancellationToken cancel = default);
@@ -89,6 +102,8 @@ public interface IDiskWork
     /// <summary>Shows a file or a folder of Linux in the Explorer of Windows.</summary>
     void ShowFile(string path);
     void ShowFolder(string linux, string folder);
+    /// <summary>Opens a terminal of this Linux in a folder.</summary>
+    void ShowTerminal(string linux, string folder);
 
     /// <summary>Afterwards nothing of the disk is left in Linux: no folder, no line and no rule that brings it back.</summary>
     Task<Result> Disconnect(string path, Action<Progress>? progress = null, CancellationToken cancel = default);
@@ -198,10 +213,27 @@ public interface IDiskWork
     /// <exception cref="Refusal">It is no such list.</exception>
     Task<DiskList> OpenList(string file);
 
+    /// <summary>Whether the disk is connected when somebody opens the app.</summary>
+    Task<Result> SetOpens(string path, bool on);
+    /// <summary>The program with this behind it, as somebody types it in a script.</summary>
+    string CommandLine(string words);
+    /// <summary>Puts a shortcut on the desktop. False when something with this name is there, and then nothing is written.</summary>
+    Task<bool> MakeShortcut(string name, string words);
+    /// <summary>The app is open and has done what it does then. A window in another language is not a new start.</summary>
+    bool HasBegun { get; set; }
+    /// <summary>What a shortcut asked for just now. It is given away once. Null when the app was opened as always.</summary>
+    StartOrder? Asked();
+
+    /// <summary>Gives a disk the name that it shares with others, so they are connected and disconnected together. Null takes it out.</summary>
+    Task<Result> SetGroup(string path, string? name);
+
     /// <summary>Where the backups of this disk go: to its own folder, or to the one for all disks.</summary>
     string BackupsOf(string path);
     /// <param name="folder">Null gives up its own folder.</param>
     Task<Result> SetBackupsOf(string path, string? folder);
+    /// <summary>Backups that are made by themselves, also while the app is closed.</summary>
+    /// <param name="folder">Null turns them off. The backups stay.</param>
+    Task<Result> SetPlan(string path, string? folder, int days, int keep);
 
     /// <summary>The disk is again as in the backup. A file that is there stays beside it until <see cref="Old"/> says what happens to it.</summary>
     /// <param name="place">Another folder on Windows, when the drive of the disk is gone.</param>
@@ -216,6 +248,9 @@ public interface IDiskWork
     /// <summary>Reads the whole filesystem and changes nothing. What it found is an answer and no refusal.</summary>
     /// <param name="linux">Only for a disk that never had a Linux.</param>
     Task<Result> Check(string path, Guid? linux = null, Action<Progress>? progress = null, CancellationToken cancel = default);
+
+    /// <summary>Gives the own account in that Linux the right to use every file on a connected disk, or takes it back.</summary>
+    Task<Result> Share(string path, bool on, Action<Progress>? progress = null, CancellationToken cancel = default);
 
     /// <summary>Makes and compares a backup first, and then Linux repairs the disk. Until the repair begins it can be stopped.</summary>
     /// <param name="to">Where the backup goes. Null when <see cref="IsCovered"/> says that there is one, or when the person goes on without.</param>
@@ -288,6 +323,8 @@ public sealed record FolderAnswer(FolderState State, string? By = null, long Fil
 public enum Wsl
 {
     Ready, Missing, TooOld,
+    /// <summary>It was installed, and Windows has to restart once.</summary>
+    NeedsRestart,
     /// <summary>WSL is there, but no Linux that could use a disk.</summary>
     NoLinux
 }
@@ -327,7 +364,8 @@ public sealed record Manner(bool? OnCopy = null, bool IsAccepted = false, Guid? 
 /// <param name="Connects">The last new disk was connected at once, so the next one is proposed like that.</param>
 /// <param name="IsCompact">Every disk takes one line in the list.</param>
 /// <param name="HasSearch">The list has its search also when it is short.</param>
-public sealed record Preferences(string Disks, string Backups, bool Returns = false, bool Connects = true, bool IsCompact = false, bool HasSearch = false);
+/// <param name="LooksForVersions">GitHub is asked for a newer version whenever the app opens.</param>
+public sealed record Preferences(string Disks, string Backups, bool Returns = false, bool Connects = true, bool IsCompact = false, bool HasSearch = false, bool LooksForVersions = false);
 
 /// <summary>Where and for what a search looks.</summary>
 /// <param name="Places">Folders with everything inside, or drives. Null is every drive of this PC.</param>

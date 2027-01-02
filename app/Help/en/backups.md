@@ -9,6 +9,12 @@ Keep backups on another drive than the disk. **Settings** says where they go.
 - **Disk file** is quick to put back, also without this app.
 - **One portable file** is a ZIP file that holds the disk and everything about it. Take it when the backup goes to another PC.
 
+## Backups without thinking of them
+
+**Backups** in the menu of a disk, then **Turn on…** under **Automatic backups**. Choose how often, where and how many stay. Windows starts the app once an hour without a window, and it makes what is due. The task of Windows goes away when you turn off the last one.
+
+If a program uses the disk, the backup waits. Otherwise the disk leaves Linux while it is copied and comes back afterwards. When something keeps a backup away, the app says so at the top of the list.
+
 ## Several disks at once
 
 Tick the disks, or choose **Back up several disks…** in the menu of the page. All of them are disconnected first, so their backups belong to the same moment. Together they are one set. You can check it and put it back as a whole, or put back one disk of it.
