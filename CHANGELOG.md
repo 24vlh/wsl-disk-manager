@@ -1,10 +1,10 @@
 # Changelog
 
-## 1.0.0-rc.2
+## 1.0.0
 
-The second release candidate. It is not published yet.
+The first stable version. It works on real disks, so keep a backup of files that you cannot replace.
 
-**What is new**
+**What is new since 1.0.0-rc.1**
 
 - **Chosen disks connect when the app opens.** A switch in the form of each disk. It waits while everything is paused.
 - **A shortcut on the desktop** connects a disk, a group or several ticked disks. For scripts there is a command without a window.
@@ -31,6 +31,9 @@ The second release candidate. It is not published yet.
 
 **How it was tested**
 
+Everything on real disks ran with the last candidate, 1.0.0-rc.2, which was not published. This version is built from the same source. Only the version number, this text, the README and one of the tests differ.
+
+- **Which Windows:** Windows 11 with build 26300.9457.
 - **The engine, without real disks:** all 357 tests passed in Linux. 334 of them also passed in Windows, on a computer of GitHub with Windows Server. The others run only in Linux.
 - **The tests themselves:** 236 rules of the engine were broken on purpose, one after the other. A test noticed each one.
 - **The window:** all 180 tests passed in Windows 11, with invented disks, and once more in a second run. Every screen was drawn in both languages, light, dark and high contrast, wide and narrow. No screen had a mistake on the way with the Tab key. At every width that the window can have, no name or text in view was broken.
@@ -52,7 +55,8 @@ The second release candidate. It is not published yet.
 - An automatic backup is made only while Windows runs and you are signed in. One that was missed is made at the next full hour.
 - Limits for WSL count after WSL has restarted. The app offers that, and it ends everything that runs in Linux.
 - To install WSL, Windows asks for the rights of an administrator and wants one restart.
-- Not tried yet: a window that was closed on a second display which is gone at the next start, and a PC with Windows Fast Startup.
+- The app is built with JSY Desktop 1.0.0-rc.5, which is a release candidate itself.
+- Not tried yet: a person who works with a screen reader, a person who answers the question of Windows for administrator rights, a window that was closed on a second display which is gone at the next start, a PC with Windows Fast Startup, and older builds of Windows 11.
 
 ## 1.0.0-rc.1
 

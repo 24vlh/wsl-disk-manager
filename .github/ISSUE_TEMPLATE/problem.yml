@@ -6,7 +6,7 @@ body:
     attributes:
       label: Version of WSL Disk Manager, of Windows, of WSL and of your Linux
       description: Help, Version and licences names the first two. The command wsl --version names the third.
-      placeholder: 1.0.0-rc.2, Windows 11 25H2, WSL 3.0.5, Debian 13
+      placeholder: 1.0.0, Windows 11 25H2, WSL 3.0.5, Debian 13
     validations:
       required: true
   - type: textarea
