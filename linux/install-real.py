@@ -163,7 +163,11 @@ def a_disk_that_only_reads_is_named(name):
 def the_end_of_the_input_stops_the_download(name):
     with Box(name) as box:
         run = box.start('fetch', 'tools' if name == 'centos' else 'python')
-        time.sleep(1.5)
+        look = ('for p in /proc/[0-9]*; do tr "\\0" " " < $p/cmdline; echo; done | grep -E "^(apt|dnf|/usr/bin/(apt|dnf)|/usr/lib/apt)"; ls /run | grep wsl-disk')
+        # On a slow computer the script begins later. Nothing can be stopped before it has begun.
+        began = time.monotonic()
+        while not box.sh(look) and run.poll() is None and time.monotonic() - began < 30:
+            time.sleep(0.2)
         run.stdin.close()
         started = time.monotonic()
         text = run.stdout.read().decode()
@@ -171,7 +175,6 @@ def the_end_of_the_input_stops_the_download(name):
         box.said = text
         same('= stopped', text.rstrip().splitlines()[-1], box)
         assert time.monotonic() - started < 10
-        look = ('for p in /proc/[0-9]*; do tr "\\0" " " < $p/cmdline; echo; done | grep -E "^(apt|dnf|/usr/bin/(apt|dnf)|/usr/lib/apt)"; ls /run | grep wsl-disk')
         # A download of apt can wait for its server for a moment more. It holds nothing.
         while (left := box.sh(look)) and time.monotonic() - started < 40:
             time.sleep(1)
@@ -188,7 +191,8 @@ def an_installation_that_was_cut_off_is_finished(name):
         for wait in (0.6, 0.9, 1.3, 1.8):
             run = box.start('install', 'python')
             time.sleep(wait)
-            box.sh('for p in /proc/[0-9]*; do case $(tr "\\0" " " < $p/cmdline) in dpkg*|/usr/bin/dpkg*|*apt-get*|*dnf*|"/bin/sh -c set"*) kill -9 ${p#/proc/} ;; esac; done')
+            # One that starts while the others are ended is not in the list yet, so this goes on until none is left.
+            box.sh('left=1; while [ $left = 1 ]; do left=0; for p in /proc/[0-9]*; do case $(tr "\\0" " " < $p/cmdline) in dpkg*|/usr/bin/dpkg*|*apt-get*|*dnf*|"/bin/sh -c set"*) kill -9 ${p#/proc/} 2>/dev/null && left=1 ;; esac; done; [ $left = 0 ] || sleep 0.1; done')
             run.stdin.close()
             text = run.stdout.read().decode()
             cut += '= ok' not in text

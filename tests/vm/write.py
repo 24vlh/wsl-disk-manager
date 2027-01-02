@@ -25,7 +25,7 @@ if kind == 'window':
 else:
     lib, cases = (here/'lib.ps1').read_text().replace('@DISTRO@', distro), (here/'cases.ps1').read_text()
     helper, carry, hour = ('\n' + (here/f'{name}.ps1').read_text() for name in ('helper', 'carry', 'hour'))
-    parts = [(here/f'{name}.ps1', '') for name in ('install-wsl', 'install-linux', 'remove-linux', 'prepare')] + [(here/f'steps/{step}.ps1', cases + helper * step.startswith('h') + carry * (step[:2] == 'm0' and step > 'm02') + hour * (step[:2] == 'm0' and step > 'm04')) for step in dict.fromkeys(['unpack', *(step.rstrip('+') for step in steps)]) if step not in ('R', 'X', 'N')]
+    parts = [(here/f'{name}.ps1', '') for name in ('install-wsl', 'install-linux', 'remove-linux', 'prepare')] + [(here/f'steps/{step}.ps1', cases + helper * step.startswith('h') + carry * ('m02' < step < 'n') + hour * ('m04' < step < 'n')) for step in dict.fromkeys(['unpack', *(step.rstrip('+') for step in steps)]) if step not in ('R', 'X', 'N')]
     for file, more in parts:
         # Everything that a step says goes into a text beside it, line by line, so it is there also after a time limit.
         save(file.name, f'& {{\n{lib}\n{more}\n{file.read_text()}\n}} *>&1 | Out-String -Stream -Width 4000 | '

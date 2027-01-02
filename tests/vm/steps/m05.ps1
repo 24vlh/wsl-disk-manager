@@ -7,7 +7,7 @@ if (!(Wait-Words 'No disk in the list' 60)) { "WRONG  no empty list: $said" }
 Press '^Create a disk'; Fill '^Name' $disk; Press '^Create and connect'
 Tell (Wait-Words "$disk is ready at" 150) "the disk $disk is made"; Press '^Close$|^Done$'
 L "echo first > /$disk/one; sync; sha256sum /$disk/one" $distro
-Expand "^More for $disk$"; Press '^Backups'; $null = Wait-Words 'Automatic backups' 20; Press '^Turn on'; $null = Wait-Words 'How often' 20
+Pick $disk '^Backups'; $null = Wait-Words 'Automatic backups' 20; Press '^Turn on'; $null = Wait-Words 'How often' 20
 Choose '^Every day'; Picture 'the plan'; Press '^Turn on$'
 Tell (Wait-Words 'The first one is made within an hour' 30) 'it says when the first one is made'; Picture 'the plan is on'
 Close

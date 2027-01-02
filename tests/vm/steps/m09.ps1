@@ -1,7 +1,7 @@
 $turn = 'm09'
 "== two backups, the plan goes, and then the limits"
 Start-App; $null = Wait-Words "Connected . /$disk\b" 60
-Expand "^More for $disk$"; Press '^Backups'; $null = Wait-Words 'The last one: ' 30; Picture 'the second backup'; "it says: $said"
+Pick $disk '^Backups'; $null = Wait-Words 'The last one: ' 30; Picture 'the second backup'; "it says: $said"
 Press '^Change'; Press '^Turn off$'; Tell (Wait-Words 'Off. The app can make them by itself' 30) 'the plan is off'; Tell (!(Hourly-Task)) 'the task left Windows'
 Press '^Close$'
 

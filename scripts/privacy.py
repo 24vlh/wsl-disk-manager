@@ -7,7 +7,7 @@ top = {".gitattributes", ".gitignore", "CHANGELOG.md", "Directory.Build.props", 
 sources = re.compile(r"(?:"
                      r"app/(?:[\w-]+\.(?:cs|csproj|manifest)|App\.ico|Words/\w+\.json|Help/(?:en|ro)/[\w-]+\.md)|"
                      r"(?:app|engine/\w+|tests/\w+)/packages\.lock\.json|engine/\w+/\w+\.(?:cs|csproj)|"
-                     r"tests/(?:\w+/\w+\.(?:cs|csproj)|[\w-]+\.py|vm/(?:steps/)?[\w-]+\.(?:ps1|py|sh)|Window/wine/(?:Containerfile|run\.sh))|docs/\w+\.md|"
+                     r"tests/(?:\w+/\w+\.(?:cs|csproj)|[\w-]+\.py|vm/(?:steps/)?[\w-]+\.(?:ps1|py|sh)|Window/wine/(?:Containerfile|fonts\.py|run\.sh))|docs/\w+\.md|"
                      r"(?:linux|scripts)/[\w-]+\.py|linux/install\.sh|licences/[\w-]+\.txt|\.github/(?:build\.ps1|workflows/(?:windows|tests)\.yml|ISSUE_TEMPLATE/\w+\.yml|pictures/disks-(?:light|dark)\.png))")
 restricted = [re.compile(pattern, re.I) for pattern in (
     r"\b[a-z]:[\\/]|\\\\[\w.-]+\\|/(?:home|Users|mnt(?!/wslg/)|tmp)/|file:/{3}",

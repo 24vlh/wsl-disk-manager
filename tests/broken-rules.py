@@ -198,7 +198,7 @@ faults += [
     ('copy files: the same file is asked about', 'Core/CopyFiles.cs', 'EntryKind.File => name.Sha256 is { } sum && Try(', 'EntryKind.File => name.Sha256 is { Length: 1 } sum && Try('),
     ('copy files: the answer for one name is lost', 'Core/CopyFiles.cs', 'work.Answers?.GetValueOrDefault(name.Path, work.Names) ?? work.Names;', 'work.Names;'),
     ('copy files: a backup is attached for a copy after all', 'Core/CopyFiles.cs', 'if (work.IsRead) await Lend(run, linux, to); else await Lend(run, linux, from, to);', 'await Lend(run, linux, from, to);'),
-    ('copy files: the rest of a copy stays', 'Core/CopyFiles.cs', '            await linux.DropCopy(work.Image, new(work.Made, to.Capacity, work.NewUuid), work.Inner, run.Tell);\n', ''),
+    ('copy files: the rest of a copy stays', 'Core/CopyFiles.cs', '            if (await linux.DropCopy(work.Image, new(work.Made, to.Capacity, work.NewUuid), work.Inner, run.Tell)) Step(run, run.Work.Step, now => now with { IsLeft = true });\n', ''),
     ('take out: a folder of the person is written into', 'Core/TakeOut.cs', 'Refusal.Unless(!files.Exists(folder), Codes.Exists, facts: ("path", folder));', ''),
     ('compare: a folder that is gone counts as one file', 'Core/Compare.cs', '            if (entry.Kind == EntryKind.Folder)\n            {\n                foreach', '            if (entry.Kind == EntryKind.Unread)\n            {\n                foreach'),
     ('take out: what Windows wrote is not compared', 'Core/TakeOut.cs', 'Refusal.Unless(file.Seal(length, time) == sha256, Codes.Different, facts: ("path", path));', 'file.Seal(length, time);'),

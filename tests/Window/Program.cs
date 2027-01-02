@@ -294,12 +294,16 @@ internal static partial class Tests
                     if (!isLow && size != Sizes.Wide && InTall.Contains(name)) screen.Window.Height = 960;
                     double high = screen.Window.Height;
                     if (isLow) (screen.Window.Height, Opened[^1].Eyes.IsFromTheEnd) = (InView.Low, true);
+                    // A list keeps rows below its view as wide as they were, and lays them out again before they show. What nobody sees is no fault, so only the rows in view stay.
+                    if (isLow) foreach (var rows in screen.All<ListBox>()) VirtualizingPanel.SetCacheLength(rows, new VirtualizationCacheLength(0));
                     screen.Wait(150);
                     way(screen);
                     if (isLow)
                     {
                         InSight(Opened[^1].Eyes);
                         screen.Window.Height = high;
+                        screen.Wait(150);
+                        foreach (var rows in screen.All<ListBox>()) rows.Items.Refresh();
                         screen.Wait(150);
                     }
                     // The window tells an error of its own code in a notice. In a picture that is a mistake, however tidy it looks.

@@ -85,7 +85,7 @@ main() {
   case $kind in
     window) local thirds; thirds=$(seq "$(sed -n 's/^\$thirds = //p' "$here/window.ps1")")
       steps="$(seq -s ' ' "$(sed -n 's/^\$parts = //p' "$here/window.ps1")")$(printf ' checks%s' $thirds)$(printf ' widths%s' $thirds)$(printf ' tour%s' $thirds)$(printf ' again%s' $thirds)";;
-    real) steps='w1 R w2 w3 w4 w5 w5b w6 R w8 w7 w9 w10 w11 w12 w13 N w14 w15 w16 w18 w19 w20 w21 w22 w23'; [ ! -f "$WORK/program.zip" ] || steps="m01 m02 $steps N m03 m04 m05 m06 m07 m08 m09";;
+    real) steps='w1 R w2 w3 w4 w5 w5b w6 R w8 w7 w9 w10 w11 w12 w13 N w14 w15 w16 w18 w19 w20 w21 w22 w23'; [ ! -f "$WORK/program.zip" ] || steps="m01 m02 $steps N m03 m04 m05 m06 m07 m08 m09 m10 m11";;
     engine) steps='e23 e24 e01 e02 e03 e04 e05 e18 e19 e20 e21 e22 e06 e07 e08 e09 e10 e11+ e12+ e13+ e14+ e15+ e16 X e17';;
     crashes) steps='f01+ f02+ f03+ f04+ f05+ f06+ f07+ f08+ f09+ f10+';;
     helper) steps='h1 h2 h3 h4 h5+ h6 X h7 h8 X h9';;
@@ -141,7 +141,7 @@ main() {
       tail -1 "$MARK$name.txt" | grep -q 'ALL DONE' || say "NOT DONE $name after $way runs"; continue
     fi
     way=desktop; ! grep -q '^# exec' "$MARK$name.ps1" || way=exec
-    step $way "$name"; [[ $name != w* && $name != m0[579] ]] || order pull -FileName "${MARK}real${name#w}.zip" || say "NO PICTURES $name"
+    step $way "$name"; [[ $name != w* && $name != m0[579] && $name != m1? ]] || order pull -FileName "${MARK}real${name#w}.zip" || say "NO PICTURES $name"
   done
   give
 }

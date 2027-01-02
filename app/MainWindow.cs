@@ -55,7 +55,7 @@ public sealed class MainWindow : AppShell
     public MainWindow(AppStarted app, IDiskWork work) : base("WSL Disk Manager", BitmapFrame.Create(new Uri("pack://application:,,,/WSL Disk Manager;component/App.ico")))
     {
         (App, Work) = (app, AskingWork.Around(work, (lack, stop) => InstallPanel.Ask(this, lack, stop)));
-        list.AddColumn(Lang.Say("column.disk"), _ => new RecordTitle("disk"), (cell, row) => (cell.Title, cell.Detail, cell.ToolTip) = (row.Title, row.IsCompact ? "" : row.Place, row.Path)).Width = 1.4;
+        list.AddColumn(Lang.Say("column.disk"), _ => new RecordTitle("disk"), (cell, row) => (cell.Title, cell.Detail, cell.ToolTip) = (row.Title, row.IsCompact ? "" : row.Place, row.Path)).Width = 1.75;
         var linux = list.AddColumn(Lang.Say("column.linux"), _ => new RowState(), (cell, row) =>
         {
             (cell.State, cell.Label, cell.Detail) = (row.Tone, row.Linux, row.IsCompact ? "" : row.LinuxDetail);
