@@ -8,7 +8,7 @@
       "WslDisks.Windows": {
         "type": "Project",
         "dependencies": {
-          "WslDisks.Core": "[1.0.0-rc.1.build.4, )"
+          "WslDisks.Core": "[1.0.0-rc.2.build.1, )"
         }
       }
     }

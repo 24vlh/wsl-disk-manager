@@ -4,7 +4,7 @@ WSL Disk Manager looks after the extra disks of your Linux on Windows. It makes 
 
 A disk is one file on Windows, such as `projects.vhdx`. Linux sees it as a folder, such as `/projects`.
 
-**This version is 1.0.0-rc.1, a release candidate.** Everything that 1.0.0 is meant to do is in it. The [changelog](CHANGELOG.md) says how it was tested and what nobody has tried yet. It works on real disks, so keep a backup of files that you cannot replace.
+**This version is 1.0.0-rc.2, a release candidate.** Everything that 1.0.0 is meant to do is in it. The [changelog](CHANGELOG.md) says how it was tested and what nobody has tried yet. It works on real disks, so keep a backup of files that you cannot replace.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/pictures/disks-dark.png">
@@ -15,8 +15,8 @@ A disk is one file on Windows, such as `projects.vhdx`. Linux sees it as a folde
 
 You need Windows 11 on a PC with an Intel or AMD processor, and a WSL that answers `wsl --version` with a number. Your Linux has to run as WSL 2 and needs Python 3.9 or later. When Python or the tools for disks are missing there, the app offers to install them, and it asks first. If WSL is missing or too old, the app shows the command that installs it.
 
-1. Download `WSL-Disk-Manager-1.0.0-rc.1.build.4-win-x64.zip` and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/24vlh/wsl-disk-manager/releases).
-2. In PowerShell, run `Get-FileHash .\WSL-Disk-Manager-1.0.0-rc.1.build.4-win-x64.zip` and compare the result with the line in `SHA256SUMS.txt`.
+1. Download `WSL-Disk-Manager-1.0.0-rc.2.build.1-win-x64.zip` and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/24vlh/wsl-disk-manager/releases).
+2. In PowerShell, run `Get-FileHash .\WSL-Disk-Manager-1.0.0-rc.2.build.1-win-x64.zip` and compare the result with the line in `SHA256SUMS.txt`.
 3. Extract the ZIP where you want to keep the app. It holds one folder, `wsl-disk-manager`. Open **WSL Disk Manager.exe** in it.
 
 Nothing is installed, and .NET is included. The program is not signed, so Windows may ask once whether to open it.

@@ -83,7 +83,7 @@ main() {
   case $kind in
     window) local thirds; thirds=$(seq "$(sed -n 's/^\$thirds = //p' "$here/window.ps1")")
       steps="$(seq -s ' ' "$(sed -n 's/^\$parts = //p' "$here/window.ps1")")$(printf ' checks%s' $thirds)$(printf ' widths%s' $thirds)$(printf ' tour%s' $thirds)$(printf ' again%s' $thirds)";;
-    real) steps='w1 R w2 w3 w4 w5 w5b w6 R w8 w7 w9 w10 w11 w12 w13 N w14 w15 w16'; [ ! -f "$WORK/program.zip" ] || steps="m01 m02 $steps N m03 m04";;
+    real) steps='w1 R w2 w3 w4 w5 w5b w6 R w8 w7 w9 w10 w11 w12 w13 N w14 w15 w16 w18'; [ ! -f "$WORK/program.zip" ] || steps="m01 m02 $steps N m03 m04";;
     engine) steps='e23 e24 e01 e02 e03 e04 e05 e18 e19 e20 e21 e22 e06 e07 e08 e09 e10 e11+ e12+ e13+ e14+ e15+ e16 X e17';;
     crashes) steps='f01+ f02+ f03+ f04+ f05+ f06+ f07+ f08+ f09+ f10+';;
     helper) steps='h1 h2 h3 h4 h5+ h6 X h7 h8 X h9';;

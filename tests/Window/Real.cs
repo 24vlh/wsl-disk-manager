@@ -65,6 +65,8 @@ internal sealed class Real(Func<Task, MainWindow> open, string folder, string li
             "14" => [("a disk that the scripts connected until now", FromScripts)],
             // The step in Windows has taken Python away. A new Debian has none, so this is the first thing that many people see, and the app offers to install it.
             "15" => [("a Linux without Python", WithoutPython)],
+            // The step in Windows says where the scripts of the project wsl are. Somebody uses them in a terminal while the app stands open.
+            "16" => [("a terminal connects a disk while the app is open", Outside)],
             _ => throw new ArgumentException(part)
         };
         foreach (var (name, work) in jobs)
@@ -822,6 +824,62 @@ internal sealed class Real(Func<Task, MainWindow> open, string folder, string li
         Press("Remove it");
         Until(() => !Rows.Any(row => row.Contains("older")), "It is still in the list", 20);
         File.Delete(file);
+    }
+
+    /// <summary>Somebody unplugs a drive because its row says yes. So no row may go on saying it after a terminal has connected the disk.</summary>
+    private void Outside()
+    {
+        const string name = "outside", place = "/outside", taken = "Disconnect first";
+        string script = Environment.GetEnvironmentVariable("WSL_DISK_SCRIPT") is { Length: > 0 } path && File.Exists(path) ? path : throw new InvalidOperationException("The scripts of the project wsl are not there.");
+        string file = Path.Combine(Disks, name + ".vhdx");
+        // A terminal works beside the app, so the window goes on meanwhile.
+        void Terminal(params string[] words)
+        {
+            using var process = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
+                ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, .. words, "-Distribution", linux]) { UseShellExecute = false, CreateNoWindow = true })!;
+            Until(() => process.HasExited, $"The terminal did not end: {words[0]}", 90);
+            Same(0, process.ExitCode, $"The terminal could not {words[0]}");
+        }
+        string Now() => Rows.Single(row => row.Contains(name));
+        bool IsYes() => Regex.IsMatch(Now(), @"\byes\b", RegexOptions.IgnoreCase);
+        void Changes(Func<bool> met, string what)
+        {
+            var since = Stopwatch.StartNew();
+            Until(met, what, 45);
+            Say($"   after {since.Elapsed.TotalSeconds:0.0} s the row says: {Now()}");
+        }
+
+        NewDisk(name);
+        Press(name, "Disconnect");
+        Until(() => Has("Free since"), "The disk is not free", 90);
+        Changes(IsYes, "The free disk is not called free");
+
+        // The window only stands there.
+        Terminal("connect", file, "-Folder", place);
+        Check(Sh($"mountpoint -q {place} && echo yes") == "yes", "The terminal did not connect the disk");
+        Changes(() => Now().Contains(taken), "The row does not say what the terminal did");
+        Picture("connected by a terminal");
+        Terminal("disconnect", file);
+        Changes(IsYes, "The row does not say that the disk is free again");
+
+        // The person works in another window, and comes back.
+        var other = new Window { Width = 300, Height = 200, ShowActivated = true };
+        other.Show();
+        Until(() => other.IsActive && !test.Window.IsActive, "The other window is not in front", 10);
+        Terminal("connect", file, "-Folder", place);
+        Say($"   before the person is back the row says: {Now()}");
+        bool saidYes = false;
+        other.Close();
+        test.Window.Activate();
+        var back = Stopwatch.StartNew();
+        Until(() => test.Window.IsActive, "The window did not come to the front", 10);
+        Say($"   the first words, after {back.ElapsedMilliseconds} ms: {Now()}");
+        Until(() => { saidYes |= IsYes(); return Now().Contains(taken); }, "The row does not say what the terminal did", 15);
+        Check(!saidYes, "The row called the disk free after the person was back");
+        Say($"   after {back.ElapsedMilliseconds} ms the row says: {Now()}");
+        Terminal("disconnect", file);
+        Changes(IsYes, "The row does not say that the disk is free at the end");
+        Say($"   WSL ended by itself after {Sleep()} s, with the window open");
     }
 
     private void WithoutPython()

@@ -82,6 +82,7 @@ Tests.exe real 1 FOLDER LINUX DRIVE
 | 11 | Backs up a disk and removes it. Prepares all disks for a new WSL and brings them back |
 | 12 | Prepares all disks again. After it, remove the Linux with `wsl --unregister` and install it anew |
 | 13 | Brings the disks to the new Linux, with the same files |
+| 16 | A terminal connects and disconnects a disk with the scripts of the project wsl while the app is open. The row follows, and after the person comes back it never calls a connected disk free |
 
 After each job the test asks Linux and Windows whether the result is true. `tests/Lab` does the same with the engine alone, one operation for each start. It is in `lab.zip`.
 
