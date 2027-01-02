@@ -29,6 +29,31 @@ The second release candidate. It is not published yet.
 - After **Go on** the panel said that the work is finished while the list still said that it stopped halfway.
 - The help names the exact build of JSY Desktop.
 
+**How it was tested**
+
+- **The engine, without real disks:** all 357 tests passed in Linux. 334 of them also passed in Windows, on a computer of GitHub with Windows Server. The others run only in Linux.
+- **The tests themselves:** 236 rules of the engine were broken on purpose, one after the other. A test noticed each one.
+- **The window:** all 180 tests passed in Windows 11, with invented disks, and once more in a second run. Every screen was drawn in both languages, light, dark and high contrast, wide and narrow. No screen had a mistake on the way with the Tab key. At every width that the window can have, no name or text in view was broken.
+- **Several disks at once,** with the program as it ships, in Windows 11 with Ubuntu and real disks: one press connected three. At its opening the app connected only the two that were chosen. A shortcut on the desktop connected its disk, and the command without a window only the disk that it named.
+- **Automatic backups and limits,** with the same program: Windows started the backup at the full hour while the app was closed, and again the next day. The disk was connected again afterwards. WSL took the three limits for memory, processors and swap. The network was not tried.
+- **Main tasks on real disks,** in Windows 11 with Debian: connect, disconnect, create, back up, restore, repair, change the size, and move. A move that was stopped was undone, also after the app had ended in the middle.
+- **A drive that goes away:** a drive with a connected disk was taken away and came back, once while WSL went on and once with a restart of WSL. Its disk could be connected again both times.
+- **A terminal beside the app:** it connected a disk while the app was open, and the row stopped saying that the disk can be taken away.
+- **Installing:** WSL and a first Linux were installed from the app in Windows 11.
+- **One folder:** the program starts with an ordinary account, moves to another drive, and takes over the data of an earlier version.
+- **The package** was built twice, with the same file both times.
+- **Not repeated since 1.0.0-rc.1:** ending the app at every point of every job, cutting the power, and the work with Fedora and CentOS Stream.
+
+**What to know**
+
+- The program is not signed, so Windows can warn at the first start. Compare the download with `SHA256SUMS.txt`.
+- It needs Windows 11 on a PC with an Intel or AMD processor. There is no version for ARM64, because WSL cannot connect disks on ordinary ARM PCs yet.
+- The list looks again by itself every 30 seconds while its window can be seen. Press **F5** before you unplug a drive.
+- An automatic backup is made only while Windows runs and you are signed in. One that was missed is made at the next full hour.
+- Limits for WSL count after WSL has restarted. The app offers that, and it ends everything that runs in Linux.
+- To install WSL, Windows asks for the rights of an administrator and wants one restart.
+- Not tried yet: a window that was closed on a second display which is gone at the next start, and a PC with Windows Fast Startup.
+
 ## 1.0.0-rc.1
 
 The first release candidate. It works on real disks, so keep a backup of files that you cannot replace.

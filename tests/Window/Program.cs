@@ -295,9 +295,16 @@ internal static partial class Tests
                     double high = screen.Window.Height;
                     if (isLow) (screen.Window.Height, Opened[^1].Eyes.IsFromTheEnd) = (InView.Low, true);
                     // A list keeps rows below its view as wide as they were, and lays them out again before they show. What nobody sees is no fault, so only the rows in view stay.
-                    if (isLow) foreach (var rows in screen.All<ListBox>()) VirtualizingPanel.SetCacheLength(rows, new VirtualizationCacheLength(0));
+                    bool inEveryWidth = arguments is ["widths", ..];
+                    if (isLow || inEveryWidth) foreach (var rows in screen.All<ListBox>()) VirtualizingPanel.SetCacheLength(rows, new VirtualizationCacheLength(0));
                     screen.Wait(150);
                     way(screen);
+                    if (inEveryWidth)
+                    {
+                        // The way can open another list.
+                        foreach (var rows in screen.All<ListBox>()) { VirtualizingPanel.SetCacheLength(rows, new VirtualizationCacheLength(0)); rows.Items.Refresh(); }
+                        screen.Wait(150);
+                    }
                     if (isLow)
                     {
                         InSight(Opened[^1].Eyes);
@@ -356,7 +363,8 @@ internal static partial class Tests
             {
                 int[] share = arguments[^1].Contains('/') ? [.. arguments[^1].Split('/').Select(int.Parse)] : [1, 1];
                 var mine = Enumerable.Range(0, Screens.Length).Where(number => number % share[1] == share[0] - 1);
-                if (arguments[0] == "widths") return mine.Sum(number => One(number).Widths());
+                // A person cannot make the window narrower than 480.
+                if (arguments[0] == "widths") return mine.Sum(number => One(number).Widths(from: 480));
                 return mine.Sum(number =>
                 {
                     string file = Path.Combine(place.FullName, "tour.txt");
